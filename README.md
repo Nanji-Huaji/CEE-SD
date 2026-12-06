@@ -1,10 +1,13 @@
 # CEE-SD
 
-CEE-SD runs speculative decoding on real language models and simulates the cost of exchanging proposals and verification results between device, edge, and cloud. Use it to compare two-model baselines with three-model CEE-SD under the same bandwidth and latency assumptions. Reported communication time is simulated; a single-GPU run is not a network benchmark.
+CEE-SD runs speculative decoding on real language models and simulates the cost of exchanging proposals and verification results between device, edge, and cloud. Use it to compare two-model baselines with three-model CEE-SD under the same bandwidth and latency assumptions. Reported communication time is simulated.
 
 [Run one question](#quickstart-run-one-mt-bench-question) · [Rerun paper experiments](#paper-experiments) · [Train an RL agent](#optional-train-an-rl-agent)
 
 ## Setup
+
+> [!NOTE]
+> Why don't you use the agent? Just paste the url of the repo on your harness (e.g. codex) and let the agent to setup it for you.
 
 Use CPython 3.10 and run the commands below from the repository root. Model evaluation requires CUDA; inspecting CLI options and previewing an experiment matrix do not require a GPU or model weights.
 
@@ -70,7 +73,7 @@ DSSD models only the edge–cloud link. Here 23.6 Mbps is the **target mean** of
 ## Paper experiments
 
 These stages rerun the experiments with the current code; they are not the published scores. Each configuration is one method, model family, task, and operating point. For a single 20 Mbps Table V result, follow the [DSD walkthrough](docs/experiments.md). For earlier protocols and implementation notes, see the [documentation archive](archive/docs-public-20261203/README.md).
-
+<!-- TODO: change main46 to main 20 due to exp config changed in the paper -->
 | Stage | Configurations | What to run |
 | --- | ---: | --- |
 | `main46` | 45 | 46 Mbps reference runs: 3 model families × 3 tasks × 5 methods. |
