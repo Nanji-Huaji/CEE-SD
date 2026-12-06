@@ -19,6 +19,9 @@ venv_docker/
 .omo/
 .DS_Store
 
+# Local agent reports and handoffs (see .agent/README.md)
+/.agent/
+
 # Temporary local files
 ._____temp/
 *.log
