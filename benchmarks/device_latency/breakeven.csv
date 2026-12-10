@@ -1,0 +1,21 @@
+family,task,baseline,cee_tokens_over_baseline_tokens,allowable_extra_cee_minus_scaled_extra_baseline_s_per_80,margin_s_per_request,criterion
+qwen15,gsm8k,static,1.0,2.4370910864562916,0.030463638580703646,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen15,gsm8k,dssd,1.0022571148184494,239.53394983552198,2.9941743729440247,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen15,gsm8k,dsd,1.0022571148184494,1535.5680282063609,19.19460035257951,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen15,gsm8k,tk_slt,1.0021587675399863,45.08356486404131,0.5635445608005163,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen15,gsm8k,cuhlm,1.0024538672948566,622.21987582821,7.777748447852625,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen3,gsm8k,static,1.0,177.64079342572558,2.2205099178215697,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen3,gsm8k,dssd,1.0,184.93278903496417,2.311659862937052,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen3,gsm8k,dsd,1.0,1447.4862100344249,18.09357762543031,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen3,gsm8k,tk_slt,1.0,57.78440461053481,0.7223050576316851,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+qwen3,gsm8k,cuhlm,1.0,358.274122942132,4.4784265367766505,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,gsm8k,static,1.0,56.83623942805184,0.710452992850648,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,gsm8k,dssd,1.0,79.53327068209813,0.9941658835262267,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,gsm8k,dsd,1.0,705.1402247640035,8.814252809550045,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,gsm8k,tk_slt,1.0,229.93880782444154,2.8742350978055193,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,gsm8k,cuhlm,1.0,917.0185699520869,11.462732124401086,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,humaneval,static,1.0,-21.124395591382637,-0.264054944892283,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,humaneval,dssd,1.0,49.67927992141074,0.6209909990176342,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,humaneval,dsd,1.0,893.6844481299722,11.171055601624653,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,humaneval,tk_slt,1.0,391.614346377416,4.8951793297177,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+llama,humaneval,cuhlm,1.0,1072.93879520768,13.411734940096,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.

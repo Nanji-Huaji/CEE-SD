@@ -2,7 +2,7 @@
 
 CEE-SD runs speculative decoding on real language models and simulates the cost of exchanging proposals and verification results between device, edge, and cloud. Use it to compare two-model baselines with three-model CEE-SD under the same bandwidth and latency assumptions. Reported communication time is simulated.
 
-[Run one question](#quickstart-run-one-mt-bench-question) · [Rerun paper experiments](#paper-experiments) · [Train an RL agent](#optional-train-an-rl-agent)
+[Run one question](#quickstart-run-one-mt-bench-question) · [Rerun paper experiments](#paper-experiments) · [Device latency benchmarks](benchmarks/device_latency/README.md) · [Train an RL agent](#optional-train-an-rl-agent)
 
 ## Setup
 
