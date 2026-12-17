@@ -1,0 +1,707 @@
+{
+  "inputs_sha256": {
+    "configs/arp/qwen15-greedy-v2.json": "52ba1a601bf0d86228b9ae54591a6107018022c5ae973a4a9538a5e26b8ca87a",
+    "configs/compute_cost_model_qwen15.json": "6f3e253423f1d37226558abdc84c4786b16793036890bf77467b425d81260f30",
+    "data/sigcomm-5gmemu-5g-mmWave-uplink-data/throughput/static/5g/away_p1.list": "aa59a3a4b37dc5320dab322790d1bcd703cb04cf38b50986baf07b9066f1c419"
+  },
+  "links": {
+    "train": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 9.571351749051109,
+        "max": 26.969116937873352
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 7527662.0
+    },
+    "v31": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 9.762110376560056,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 321562.0
+    },
+    "new1": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 10.102355501284038,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 771452.0
+    },
+    "new2": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 10.102355501284038,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 771452.0
+    },
+    "v32": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 9.762110376560056,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 321562.0
+    },
+    "audit-v3": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 9.762110376560056,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 321562.0
+    },
+    "audit-new": {
+      "edge_cloud_bandwidth_mbps_stats": {
+        "min": 1.9999999999999998,
+        "mean": 10.102355501284038,
+        "max": 26.96708387823794
+      },
+      "edge_cloud_ntt_ms_stats": {
+        "min": 50.0,
+        "mean": 50.0,
+        "max": 50.0
+      },
+      "edge_end_data_bytes": 771452.0
+    }
+  },
+  "train": {
+    "generated_tokens": 50562,
+    "time": 1013.5963893122971,
+    "wall_time": 1966.2030981159826,
+    "computation_time": 866.5033581542981,
+    "communication_time": 560.4497399616865,
+    "queuing_time": 539.2499999999998,
+    "target_forward_times": 10785,
+    "little_generated_tokens": 41835,
+    "draft_generated_tokens": 79655,
+    "little_accepted_tokens": 28664,
+    "draft_accepted_tokens": 41289,
+    "edge_cloud_data_bytes": 10549766.0,
+    "little_forward_times": 41835,
+    "draft_forward_times": 50991,
+    "correct": 78,
+    "decode_tps": 49.8837609655508,
+    "protocol_tps": 25.71555301100306,
+    "rows": 400,
+    "at_128": 359
+  },
+  "policies": {
+    "train": {
+      "main": {
+        "before": 0,
+        "after": 10354,
+        "sha256": "68d5af45fee470e1046fd409c25c80977d1ee19101f9ecff79d70aa9ec383ad5",
+        "feature_dim": 14,
+        "epsilon": 0.04474990204480252,
+        "init_seed": 73
+      },
+      "little": {
+        "before": 0,
+        "after": 10354,
+        "sha256": "027c4b99e528fd8971d9e6676cd46d2fab2252fdfde41badd775fa8b1b8ef7da",
+        "feature_dim": 14,
+        "epsilon": 0.04474990204480252,
+        "init_seed": 74
+      }
+    },
+    "v3": {
+      "main": {
+        "before": 12263,
+        "after": 12263,
+        "sha256": "719cac1624b05accc96ba3291f730b605da02b2c017a6fdbda9d57ef5148e5db",
+        "feature_dim": 10,
+        "epsilon": 0.025236802191554584,
+        "init_seed": null
+      },
+      "little": {
+        "before": 12360,
+        "after": 12360,
+        "sha256": "e8defeec93bdec4004058352f21c50eae7db1b76e78d27aead0380f501cd8900",
+        "feature_dim": 10,
+        "epsilon": 0.024512886717031595,
+        "init_seed": null
+      }
+    },
+    "new": {
+      "main": {
+        "before": 10354,
+        "after": 10354,
+        "sha256": "68d5af45fee470e1046fd409c25c80977d1ee19101f9ecff79d70aa9ec383ad5",
+        "feature_dim": 14,
+        "epsilon": 0.04474990204480252,
+        "init_seed": 73
+      },
+      "little": {
+        "before": 10354,
+        "after": 10354,
+        "sha256": "027c4b99e528fd8971d9e6676cd46d2fab2252fdfde41badd775fa8b1b8ef7da",
+        "feature_dim": 14,
+        "epsilon": 0.04474990204480252,
+        "init_seed": 74
+      }
+    }
+  },
+  "runs": {
+    "v31": {
+      "generated_tokens": 4096,
+      "time": 75.26397369801998,
+      "wall_time": 161.03557206313923,
+      "computation_time": 74.41548608398436,
+      "communication_time": 43.92008597915484,
+      "queuing_time": 42.70000000000001,
+      "target_forward_times": 854,
+      "little_generated_tokens": 3946,
+      "draft_generated_tokens": 6986,
+      "little_accepted_tokens": 2517,
+      "draft_accepted_tokens": 3350,
+      "edge_cloud_data_bytes": 418916.0,
+      "little_forward_times": 3946,
+      "draft_forward_times": 4469,
+      "correct": 5,
+      "decode_tps": 54.42178772588187,
+      "protocol_tps": 25.435373983047857,
+      "rows": 32,
+      "at_128": 32
+    },
+    "new1": {
+      "generated_tokens": 4096,
+      "time": 72.18171951547265,
+      "wall_time": 160.1972771980345,
+      "computation_time": 71.33882885742187,
+      "communication_time": 45.4084483406126,
+      "queuing_time": 43.45,
+      "target_forward_times": 869,
+      "little_generated_tokens": 3575,
+      "draft_generated_tokens": 6679,
+      "little_accepted_tokens": 2416,
+      "draft_accepted_tokens": 3331,
+      "edge_cloud_data_bytes": 1194854.0,
+      "little_forward_times": 3575,
+      "draft_forward_times": 4263,
+      "correct": 5,
+      "decode_tps": 56.74566950600275,
+      "protocol_tps": 25.568474518680862,
+      "rows": 32,
+      "at_128": 32
+    },
+    "new2": {
+      "generated_tokens": 4096,
+      "time": 72.19640184938908,
+      "wall_time": 160.21097141190165,
+      "computation_time": 71.35252307128906,
+      "communication_time": 45.4084483406126,
+      "queuing_time": 43.45,
+      "target_forward_times": 869,
+      "little_generated_tokens": 3575,
+      "draft_generated_tokens": 6679,
+      "little_accepted_tokens": 2416,
+      "draft_accepted_tokens": 3331,
+      "edge_cloud_data_bytes": 1194854.0,
+      "little_forward_times": 3575,
+      "draft_forward_times": 4263,
+      "correct": 5,
+      "decode_tps": 56.73412933437846,
+      "protocol_tps": 25.56628902442145,
+      "rows": 32,
+      "at_128": 32
+    },
+    "v32": {
+      "generated_tokens": 4096,
+      "time": 75.09224682673812,
+      "wall_time": 160.8759897877486,
+      "computation_time": 74.25590380859374,
+      "communication_time": 43.92008597915484,
+      "queuing_time": 42.70000000000001,
+      "target_forward_times": 854,
+      "little_generated_tokens": 3946,
+      "draft_generated_tokens": 6986,
+      "little_accepted_tokens": 2517,
+      "draft_accepted_tokens": 3350,
+      "edge_cloud_data_bytes": 418916.0,
+      "little_forward_times": 3946,
+      "draft_forward_times": 4469,
+      "correct": 5,
+      "decode_tps": 54.546243761367066,
+      "protocol_tps": 25.460604813708056,
+      "rows": 32,
+      "at_128": 32
+    }
+  },
+  "paired": {
+    "decode_tps": {
+      "v3": 54.48394467092288,
+      "new": 56.73989883340969,
+      "change_pct": 4.140585223982085,
+      "question_bootstrap_95_pct": [
+        2.971138663655932,
+        5.345956329755937
+      ]
+    },
+    "protocol_tps": {
+      "v3": 25.4479831444967,
+      "new": 25.56738172484726,
+      "change_pct": 0.4691868101004193,
+      "question_bootstrap_95_pct": [
+        -0.5362429893965506,
+        1.534037047672164
+      ]
+    },
+    "tokens_per_round": {
+      "v3": 4.796252927400468,
+      "new": 4.713463751438435,
+      "change_pct": -1.7261219792865323,
+      "question_bootstrap_95_pct": [
+        -2.9001947377153723,
+        -0.4540295119182858
+      ]
+    }
+  },
+  "output": {
+    "identical": 32,
+    "first_diff": {}
+  },
+  "audit": {
+    "v3": {
+      "tokens": 4096,
+      "actions": {
+        "main_topk": {
+          "64": 32,
+          "128": 194,
+          "8": 364,
+          "32": 264
+        },
+        "main_threshold": {
+          "0.99": 32,
+          "0.9": 191,
+          "0.8": 344,
+          "0.5": 252,
+          "0.1": 3
+        },
+        "little_threshold": {
+          "0.9": 551,
+          "0.8": 234,
+          "0.5": 36,
+          "0.7": 1
+        }
+      },
+      "verifier_argmax_mismatches": 0
+    },
+    "new": {
+      "tokens": 4096,
+      "actions": {
+        "main_topk": {
+          "32": 69,
+          "64": 21,
+          "256": 225,
+          "512": 154,
+          "1": 113,
+          "16": 7,
+          "8": 108,
+          "1024": 59,
+          "2": 45,
+          "4": 68
+        },
+        "main_threshold": {
+          "0.5": 203,
+          "0.9": 55,
+          "0.1": 54,
+          "0.8": 184,
+          "0.65": 244,
+          "0.35": 40,
+          "0.99": 29,
+          "0.2": 28
+        },
+        "little_threshold": {
+          "0.9": 212,
+          "0.4": 262,
+          "0.8": 275,
+          "0.6": 7,
+          "0.7": 55,
+          "0.5": 26
+        }
+      },
+      "verifier_argmax_mismatches": 0
+    }
+  },
+  "wan_accounting": {
+    "v3": {
+      "edge_cloud_base_bytes": 194460,
+      "edge_cloud_rejection_bytes": 224456,
+      "main_k_mean": 44.777517564402814,
+      "main_k_median": 32.0,
+      "main_k_ge_256": 0,
+      "main_decisions": 854,
+      "chosen_k_above_128_index_bytes": 0,
+      "chosen_k_above_128_response_bytes": 0,
+      "chosen_k_above_128_excess_bytes_on_observed_trace": 0
+    },
+    "new": {
+      "edge_cloud_base_bytes": 190882,
+      "edge_cloud_rejection_bytes": 1003972,
+      "main_k_mean": 232.29804372842347,
+      "main_k_median": 256,
+      "main_k_ge_256": 438,
+      "main_decisions": 869,
+      "chosen_k_above_128_index_bytes": 444416,
+      "chosen_k_above_128_response_bytes": 242176,
+      "chosen_k_above_128_excess_bytes_on_observed_trace": 686592
+    }
+  },
+  "provenance": {
+    "date_singapore": "2026-12-13",
+    "local_head": "ebf2ca2d1dfe6a54901d24357d72122120c5db03",
+    "working_tree_dirty": true,
+    "train_runner_sha256": "fbf5e7da1bffd7396145ffd33d42023ef2a6c9d755437ba7998ed7594428d3b7",
+    "frozen_runner_sha256": "8ecaea9b453e118b215f56da2cff567c9e1d187f487b0856584147b41bda7986",
+    "published_runner_sha256": "9e864a4d2eb19fb5be53968f537e5fae18e4939430bf631e7398740dec4c5ab5",
+    "report_sha256": "d9abd64465e1ffeaa7e892044bfb7843ab7758cfbb808ec7abe8a1ddf1baad77",
+    "core_sha256": {
+      "src/baselines/cee.py": "46edb0f61ab06cbc2fe42dde69636eeceae2bfac754af2cedbcacdbb3332fa75",
+      "src/baselines/runtime.py": "84a5adfa98911074079bf05ec47517cb43c2ecf0ec098eed471e086412c073e8",
+      "src/adapter.py": "7419524bf907b735511cff22696dcfcb265d7ffe5d0f94bfad7d1fa04840cd47",
+      "src/rl_adapter.py": "0b0c8ab0b569986ca6772eee3296bdad376952d93c04094d4cecab28ee375f38",
+      "src/rl_reward.py": "23791f148e61a7e6fd2e4dfa6095f60d5007594f00d30e9dd763c7e07ad25340",
+      "src/communication.py": "b9dcc3c7c4556b002aca2e3013103772fcc18dc6347dd77f026e9173cb9c1044",
+      "src/model_gpu.py": "e7b2b8d41230cd1e039a0e85f29db457950be9ce1858a13f189c5c76d5b2cae2",
+      "eval/runner.py": "9e16847c1bc64d41d83bee63062a40239ca4214544f2e6a358bdc793ccf6ace6",
+      "tools/arp_gpu_experiment.py": "1af16479335510e95fe428e1e9407683d52e1db6f5b8e48942994474ce68f07e",
+      "tools/arp_gpu_report.py": "a1a4c75ba7797f2ea59e48c6a2cdd01537151e9da8632a39b2d309200f920347"
+    },
+    "original_assets_sha256": {
+      "checkpoints/rl/main/qwen1.5-1.8b-chat--to--qwen1.5-7b-chat/latest.pth": "719cac1624b05accc96ba3291f730b605da02b2c017a6fdbda9d57ef5148e5db",
+      "checkpoints/rl/little/qwen1.5-0.5b-chat--to--qwen1.5-1.8b-chat/latest.pth": "e8defeec93bdec4004058352f21c50eae7db1b76e78d27aead0380f501cd8900",
+      "src/SpecDec_pp/checkpoints/acc_head/qwen1.5-0.5b-chat--to--qwen1.5-1.8b-chat/exp-weight-layer3/model.safetensors": "551ed8c688678eb5d331bbd01be5464ff74866e7c4381f19e526d10d5f76abe1",
+      "src/SpecDec_pp/checkpoints/acc_head/qwen1.5-1.8b-chat--to--qwen1.5-7b-chat/exp-weight6-layer3/model.safetensors": "a9dd27ce92ab6eaeb663a735ad3ae4a1e172ca3a44e6d240a334fe02b88ae8fa",
+      "models/Qwen/Qwen1.5-0.5B-Chat/model.safetensors": "72453a8ccb338811935ab95a3a6ffa86b586807bf5b3dc327f28b5389b5636e6",
+      "models/Qwen/Qwen1.5-1.8B-Chat/model.safetensors": "a38426c7c167d39c4a9fc2e1d71d4bb03b8fdd5f83c80dcbc3b5ceaaf327ef00",
+      "models/Qwen/Qwen1.5-7B-Chat/model-00001-of-00004.safetensors": "9e8f7873d7c4c74b8883db207a08bf8a783ec8c26da6b3d660a0929048ce6422",
+      "models/Qwen/Qwen1.5-7B-Chat/model-00002-of-00004.safetensors": "e573fdaf3eba785c4b31b8858288f762f3541f09d75b53dfb1ae4d8ee5011d65",
+      "models/Qwen/Qwen1.5-7B-Chat/model-00003-of-00004.safetensors": "1d7cd36508251baa069a894f6ee98da5929e8b0788ff9c9faa7934ad102f845a",
+      "models/Qwen/Qwen1.5-7B-Chat/model-00004-of-00004.safetensors": "189e7a297229937ec93912c940ef05019738c56ff0720c811fd083f5dd400dce"
+    },
+    "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+    "device_memory_mib": 32760,
+    "driver": "580.105.08",
+    "python": "3.12.3",
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "transformers": "4.57.6",
+    "accelerate": "1.12.0",
+    "datasets": "4.5.0",
+    "scikit_learn": "1.7.2",
+    "attention": "sdpa",
+    "dtype": "bf16",
+    "quantization": "none",
+    "cuda_graph": true,
+    "capacity": 608,
+    "max_prompt": 450,
+    "data": {
+      "dataset": "gsm8k/main",
+      "splits_sha256": "052c2baaa0d61e163ff3340f60b8d03cdc4153f3b6861ce6c0b89795a9d7e59c",
+      "warmup_train_index": 778,
+      "train_seed": 20261214,
+      "train_count": 400,
+      "test_seed": 1242,
+      "test_indices": [
+        485,
+        986,
+        752,
+        810,
+        528,
+        1049,
+        863,
+        420,
+        1104,
+        1289,
+        1028,
+        932,
+        583,
+        1312,
+        1283,
+        582,
+        1013,
+        757,
+        1157,
+        441,
+        1052,
+        574,
+        900,
+        562,
+        1264,
+        824,
+        800,
+        403,
+        959,
+        779,
+        807,
+        656
+      ],
+      "test_prompt_tokens": 10923,
+      "max_prompt_by_split": {
+        "warmup": 367,
+        "train": 450,
+        "test": 411
+      }
+    },
+    "train_start": "2026-12-13T20:09:44+08:00",
+    "train_end": "2026-12-13T20:26:58+08:00",
+    "transitions_per_policy": 10385,
+    "train_args_without_paths_to_outputs": [
+      "--eval_mode",
+      "adaptive_tridecoding",
+      "--temp",
+      "0",
+      "--seed",
+      "1234",
+      "--num_shots",
+      "3",
+      "--max_tokens",
+      "128",
+      "--gamma1",
+      "5",
+      "--gamma2",
+      "5",
+      "--eval_data_num",
+      "400",
+      "--random_sample",
+      "--sample_seed",
+      "20261214",
+      "--model_source",
+      "local",
+      "--model_dtype",
+      "bf16",
+      "--num_samples_per_task",
+      "1",
+      "--use_cuda_graph",
+      "--little_model",
+      "models/Qwen/Qwen1.5-0.5B-Chat",
+      "--little_quantization",
+      "none",
+      "--draft_model",
+      "models/Qwen/Qwen1.5-1.8B-Chat",
+      "--draft_quantization",
+      "none",
+      "--target_model",
+      "models/Qwen/Qwen1.5-7B-Chat",
+      "--target_quantization",
+      "none",
+      "--protocol",
+      "honest",
+      "--edge_end_bandwidth",
+      "563",
+      "--edge_cloud_bandwidth",
+      "20",
+      "--cloud_end_bandwidth",
+      "20",
+      "--min_bandwidth_mbps",
+      "2",
+      "--comm_bw_model",
+      "fluid",
+      "--use_stochastic_comm",
+      "--comm_trace_mode",
+      "static",
+      "--ntt_ms_edge_cloud",
+      "50",
+      "--ntt_ms_edge_end",
+      "0.317",
+      "--batch_delay",
+      "0.05",
+      "--transfer_top_k",
+      "300",
+      "--state_bw_scaling",
+      "log",
+      "--state_latency_scaling",
+      "centi",
+      "--small_draft_threshold",
+      "0.6",
+      "--draft_target_threshold",
+      "0.7",
+      "--small_draft_acc_head_path",
+      "src/SpecDec_pp/checkpoints/acc_head/qwen1.5-0.5b-chat--to--qwen1.5-1.8b-chat/exp-weight-layer3",
+      "--draft_target_acc_head_path",
+      "src/SpecDec_pp/checkpoints/acc_head/qwen1.5-1.8b-chat--to--qwen1.5-7b-chat/exp-weight6-layer3",
+      "--arp_predictor",
+      "configs/arp/qwen15-greedy-v2.json",
+      "--arp_stop_mode",
+      "cumulative",
+      "--use_rl_adapter",
+      "--rl_init_seed",
+      "73",
+      "--rl_action_space",
+      "topk_thr",
+      "--rl_epsilon_decay",
+      "0.9997",
+      "--rl_buffer_size",
+      "20000",
+      "--rl_threshold_candidates",
+      "0.1,0.2,0.35,0.5,0.65,0.8,0.9,0.99",
+      "--rl_reward_mode",
+      "lagrangian",
+      "--rl_reward_lambda",
+      "33",
+      "--rl_compute_time_mode",
+      "model",
+      "--rl_charge_queue",
+      "--rl_comm_cost_mode",
+      "nominal",
+      "--rl_byte_price",
+      "0",
+      "--rl_compute_cost_json",
+      "configs/compute_cost_model_qwen15.json",
+      "--rl_arp_summary",
+      "--rl_init_strategy",
+      "fresh"
+    ],
+    "timed_order": [
+      "v31",
+      "new1",
+      "new2",
+      "v32"
+    ],
+    "bootstrap": {
+      "unit": "question",
+      "draws": 10000,
+      "seed": 1234,
+      "paired": true,
+      "pooled_repeats_per_policy": 2
+    },
+    "trace": {
+      "mode": "static",
+      "run_id": 6,
+      "interval_s": 0.2,
+      "samples": 145,
+      "min_mbps": 2.0,
+      "mean_mbps": 20.000002675640953,
+      "max_mbps": 31.25880015931218,
+      "first_seven_mean_mbps": 8.864302772099009,
+      "reset_each_request": true
+    },
+    "per_run": {
+      "train": {
+        "rows_sha256": "8ac1577eea4b02e031be715c2d6d837097f21ec271b2699715ec4aae40765b67",
+        "metrics_sha256": "507c96311a87fd6cc986c8c20c9a8b2cde410bee03a42094e901b55c686112d6",
+        "inputs_sha256": "b4115332824513d70d81e6d2a3442d1de5bbd489439dea35cbf434ea4bce6cd1",
+        "peak_allocated_mib": 21840.396484375,
+        "peak_reserved_mib": 22698.0,
+        "wan_s_per_request_mean": 1.3919928248997764,
+        "wan_clock_last_start_bin_max_zero_based": 11,
+        "wan_flush_count": 10785,
+        "replayed_main_observation_mbps_mean": 9.650436881035649,
+        "edge_end_comm_time_s": 3.6526100017762047,
+        "wan_payload_tx_time_s": 17.547129959910876
+      },
+      "v31": {
+        "rows_sha256": "a49774bb1efc0a002242368fc47c3462ecbb0ca06be16b55ac50748bc64d173b",
+        "metrics_sha256": "04b2d929a8154eb169749d3ead2824e4fd446161fc9aeae4abb0df2da6e860fe",
+        "inputs_sha256": "69610d1b98fd862daf6e54f0eb4575fae30dc2be550f503f00d17396a2d777b4",
+        "peak_allocated_mib": 21689.650390625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.3635829598281626,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 854,
+        "replayed_main_observation_mbps_mean": 9.879202652385379,
+        "edge_end_comm_time_s": 0.2854312646536412,
+        "wan_payload_tx_time_s": 0.9346547145011996
+      },
+      "new1": {
+        "rows_sha256": "ad8548c3eddd1027a35d34ebed3c7ab7e8c90f8cd590ccba940c3bfba35d42fd",
+        "metrics_sha256": "d526a152dea07ceb9611e3a703a1931d527446a530123ec12625dae35c4f5c04",
+        "inputs_sha256": "e85c2454267ca8d6c98d505214809109edfd00d3f2338955e53a98ef6b76c643",
+        "peak_allocated_mib": 21689.666015625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.409745916339082,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 869,
+        "replayed_main_observation_mbps_mean": 10.204235437699595,
+        "edge_end_comm_time_s": 0.29657901776198936,
+        "wan_payload_tx_time_s": 1.6618693228506274
+      },
+      "new2": {
+        "rows_sha256": "b50a64b9c6e500017501e2309a8f787646329059b250cb86e9a737d3a2dce21c",
+        "metrics_sha256": "a8323f9ec7ac3b5b033042c5b93813e9f65205967d03b21e0928a5b8d2f5912e",
+        "inputs_sha256": "2c484a28ea8d176175646c45f4ff52acc21e4918ef83300c4e546a9cc1815003",
+        "peak_allocated_mib": 21689.666015625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.409745916339082,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 869,
+        "replayed_main_observation_mbps_mean": 10.204235437699595,
+        "edge_end_comm_time_s": 0.29657901776198936,
+        "wan_payload_tx_time_s": 1.6618693228506274
+      },
+      "v32": {
+        "rows_sha256": "05bad744ba3ad96e096f671a4951844846dd17a7e5dcbd5dea0262cb7c8f10e2",
+        "metrics_sha256": "657b6026f4ca035f676a90127c8aca652f7b879c56de0cf6407c51905c8546d7",
+        "inputs_sha256": "9423483e499d452322e564e2e1243ee8b9678711600bb212553ccecbedea3043",
+        "peak_allocated_mib": 21689.650390625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.3635829598281626,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 854,
+        "replayed_main_observation_mbps_mean": 9.879202652385379,
+        "edge_end_comm_time_s": 0.2854312646536412,
+        "wan_payload_tx_time_s": 0.9346547145011996
+      },
+      "audit-v3": {
+        "rows_sha256": "a8a3f5ad1f2f667c2e0fbdf307bace73c060601b3d9097a489460c83bb580d4d",
+        "metrics_sha256": "90b68e20002e360f6d3efc2b9852336eb346d619242cd7cc2f50c09e004220b1",
+        "inputs_sha256": "89874b4b64465db75686dc17a527804ba2dfde2a5370302ec1035fd07eb524a6",
+        "peak_allocated_mib": 21689.650390625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.3635829598281626,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 854,
+        "replayed_main_observation_mbps_mean": 9.879202652385379,
+        "edge_end_comm_time_s": 0.2854312646536412,
+        "wan_payload_tx_time_s": 0.9346547145011996
+      },
+      "audit-new": {
+        "rows_sha256": "e74bb1296d5bba56b119bc188f5d016e89259fd126f4da681a54dd5174a94962",
+        "metrics_sha256": "1c4f65d90ebef24984946b53cfc9710c47f1ea50537f42bb6efe895de61a2db9",
+        "inputs_sha256": "1de11827d7776c35b768f84f260307b9634dabfde43f4da9e4f417483fe38112",
+        "peak_allocated_mib": 21689.666015625,
+        "peak_reserved_mib": 22534.0,
+        "wan_s_per_request_mean": 1.409745916339082,
+        "wan_clock_last_start_bin_max_zero_based": 10,
+        "wan_flush_count": 869,
+        "replayed_main_observation_mbps_mean": 10.204235437699595,
+        "edge_end_comm_time_s": 0.29657901776198936,
+        "wan_payload_tx_time_s": 1.6618693228506274
+      }
+    },
+    "target_only_run": false
+  }
+}

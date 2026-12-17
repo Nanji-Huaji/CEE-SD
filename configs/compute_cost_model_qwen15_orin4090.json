@@ -1,0 +1,28 @@
+{
+  "little": 0.0104906191,
+  "draft": 0.0055663313,
+  "draft_verify": 0.006267902197222222,
+  "target": 0.014566081225714285,
+  "_meta": {
+    "units": "seconds per forward, synchronized wall-clock arithmetic means",
+    "scope": "Qwen1.5-Chat BF16, batch 1, SDPA, hot graph, capacity 768 proxy for 608. Fixed per call, not prefill, cache catch-up or end-to-end measurements.",
+    "little": {
+      "device": "Jetson AGX Orin, 0.5B",
+      "source": "benchmarks/device_latency/collections/2026-12-13/specedge-wan20-orin.zip!orin_q15.csv",
+      "csv_sha256": "a781109ae2a6a79533f5e11bccb039b4e9be09042ec1548f981b798db0aca3a7",
+      "selection": "graph_step, context 320, input_width 1, n=10, ms / 1000"
+    },
+    "draft": {
+      "device": "RTX 4090, 1.8B",
+      "source": "benchmarks/device_latency/main20/calibration.csv",
+      "csv_sha256": "a11d16119b015e927f52d368d20d48fd5280077ec04b7e93b49dbec89e7e60df",
+      "selection": "4090, qwen15-1.8b, context 320: draft = graph_step ms / 1000 (n=50); draft_verify = equal mean of graph_verify ms at input_width 2,3,4,5,6,8 / 1000"
+    },
+    "target": {
+      "device": "A800, 7B",
+      "source": "benchmarks/device_latency/collections/2026-12-14/a800-target-passed-504.zip!a800-target/target-run/prices.csv",
+      "csv_sha256": "f7f5f38149e359e3e6dfac3d66907a9cd85cc6a5847a840fa43a5d895be79697",
+      "selection": "qwen15, cap 768, kv 384: equal mean of wall_ms for q=3..12 / 1000"
+    }
+  }
+}
