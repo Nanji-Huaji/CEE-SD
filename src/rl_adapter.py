@@ -1,9 +1,11 @@
 import json
+import math
 import os
 import pickle
 import random
 import warnings
 from collections import deque
+from numbers import Real
 from typing import List, Tuple
 
 import numpy as np
@@ -173,7 +175,12 @@ class DDQNAgent:
         name="RL-Agent",
         init_seed: int | None = None,
         head_dims: list | None = None,
+        arp_summary: bool = False,
+        temperature_schema: dict | None = None,
     ):
+        self.arp_summary = arp_summary
+        self.temperature_schema = temperature_schema
+        self._saved_files: dict[str, os.stat_result] = {}
         self.feature_dim = feature_dim
         self.action_dim = action_dim
         self.seq_len = seq_len
@@ -276,7 +283,35 @@ class DDQNAgent:
 
         self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
 
+    def _check_state_schema(self, checkpoint, path):
+        if checkpoint.get("temperature_state") != self.temperature_schema:
+            raise ValueError(
+                f"{path}: rl_temperature_state or --cee_verification mismatch. "
+                "Match --arp_predictor and --rl_arp_summary to the trained agent "
+                "or use a new --rl_output_dir."
+            )
+        if (
+            self.temperature_schema is not None
+            and checkpoint.get("topk_candidates") != [1]
+        ):
+            raise ValueError(
+                f"{path}: rl_temperature_state requires topk_candidates=[1]"
+            )
+        if checkpoint.get("arp_summary", False) != self.arp_summary:
+            raise ValueError(
+                f"{path}: --rl_arp_summary mismatch. Use a matching agent or "
+                "--rl_init_strategy fresh with a new --rl_output_dir."
+            )
+
     def save(self, path, extras: dict | None = None):
+        # Loading best.pth doesn't validate latest.pth or optional best_tps.pth.
+        # Inspect each pre-existing destination before touching it or its buffer,
+        # but don't reread our own atomically saved weights on every sample.
+        if os.path.exists(path) and os.stat(path) != self._saved_files.get(path):
+            self._check_state_schema(
+                torch.load(path, map_location="cpu", weights_only=True), path
+            )
+
         # 尝试获取模型系列名称，用于校验
         model_series = os.environ.get("MODEL_SERIES_NAME", "unknown")
 
@@ -295,14 +330,22 @@ class DDQNAgent:
             "init_seed": self.init_seed,
             "best_tps": self.best_tps,
         }
+        if self.arp_summary:
+            payload["arp_summary"] = True
+        if self.temperature_schema is not None:
+            payload["temperature_state"] = self.temperature_schema
+            payload["topk_candidates"] = [1]
         if extras:
             # 动作格持久化（格错配防护）：阈值/top-k 候选的"标签"决定同一
             # action_idx 的语义。不存的话，评测侧 registry/CLI 格一旦变
             # 更，旧 checkpoint 的输出会被静默重标（训练学的是 0.4、
             # 评测当 0.99 用）。
             payload.update(extras)
+            if self.temperature_schema is not None or "temperature_state" in extras:
+                self._check_state_schema(payload, path)
         torch.save(payload, tmp_path)
         os.replace(tmp_path, path)
+        self._saved_files[path] = os.stat(path)
 
         buffer_path = path + ".buffer"
         tmp_buffer_path = buffer_path + ".tmp"
@@ -361,6 +404,10 @@ class DDQNAgent:
                 f"checkpoint 损坏或无法反序列化: {path} ({e})。"
                 f"请先抢救/检查该文件；确认无用则手动删除后重训"
             ) from e
+
+        # A valid agent with another state schema isn't corrupt: do NOT let the
+        # RuntimeError fallback rename that checkpoint or start a random agent.
+        self._check_state_schema(checkpoint, path)
 
         # 严格校验模型系列（不匹配仅告警，保持向后兼容）
         current_series = os.environ.get("MODEL_SERIES_NAME")
@@ -491,15 +538,37 @@ class RLNetworkAdapter:
         )
 
         self.task_dim = len(KNOWN_TASKS) + 1
+        self.arp_summary = bool(getattr(args, "rl_arp_summary", False))
+        self.temperature_state = bool(getattr(args, "rl_temperature_state", False))
+        temperature_schema = None
+        if self.temperature_state:
+            if not self.arp_summary:
+                raise ValueError("rl_temperature_state requires --rl_arp_summary")
+            if self.action_space != "topk_thr" or self.include_gamma_in_state:
+                raise ValueError(
+                    "rl_temperature_state requires fixed gamma (topk_thr) "
+                    "without --rl_include_gamma_in_state"
+                )
+            if k_candidates is None or list(k_candidates) != [1]:
+                raise ValueError("rl_temperature_state requires k_candidates=[1]")
+            verification = getattr(args, "cee_verification", None)
+            if verification not in ("token_match", "shared_match"):
+                raise ValueError(
+                    "rl_temperature_state requires --cee_verification "
+                    "token_match or shared_match"
+                )
+            # 每题可切换温度，但训练和评测须使用相同的验证协议。
+            temperature_schema = {"version": 1, "cee_verification": verification}
+        if self.arp_summary and getattr(args, "disable_rl_update", False):
+            self.frozen = True
+        self.acceptance_ema = 0.5
         self.feature_dim = (
-            3 + 1 + self.task_dim + (1 if self.include_gamma_in_state else 0)
-        )  # [bw, lat, entropy, last_acc] + task [+ last_gamma]
+            4 + self.task_dim + int(self.include_gamma_in_state)
+            + 4 * self.arp_summary + 2 * self.temperature_state
+        )  # [bw, lat, entropy, last_acc] + task [+ gamma] [+ ARP] [+ temp, H(q)]
         self.seq_len = 8
 
-        self.state_history = deque(
-            [np.zeros(self.feature_dim) for _ in range(self.seq_len)],
-            maxlen=self.seq_len,
-        )
+        self.reset_state_history()
 
         self.topk_candidates = (
             k_candidates if k_candidates is not None else TOPK_CANDIDATES
@@ -591,6 +660,8 @@ class RLNetworkAdapter:
 
         self.agent = DDQNAgent(
             feature_dim=self.feature_dim,
+            arp_summary=self.arp_summary,
+            temperature_schema=temperature_schema,
             action_dim=self.action_dim,
             seq_len=self.seq_len,
             device=device,
@@ -712,13 +783,26 @@ class RLNetworkAdapter:
             )
 
         if init_strategy == "fresh":
+            if self.arp_summary and self.frozen:
+                raise ValueError("Frozen --rl_arp_summary requires a trained agent")
             print(
-                f"[{agent_name}] Fresh deterministic initialization with seed {init_seed}"
+                f"[{agent_name}] Fresh deterministic initialization "
+                f"with seed {init_seed}"
             )
+        elif self.arp_summary:
+            # Resume exactly the probed policy. A different gamma/action setup
+            # can fail shape checks even on a healthy file; never quarantine it,
+            # migrate it, or silently evaluate random weights.
+            if _probe is None or not self.agent.load(_probe):
+                raise FileNotFoundError(
+                    f"No --rl_arp_summary checkpoint at {self.model_path} or "
+                    f"{self.best_model_path}. Use --rl_init_strategy fresh to train."
+                )
+            self._adopt_loaded_grid()
         else:
 
             def _try_load(load_path: str) -> bool:
-                """单候选加载：损坏时高声告警、改名保留证据，返回 False 继续尝试下一候选。"""
+                """旧策略保留损坏时的改名、告警和回退行为。"""
                 try:
                     ok = bool(self.agent.load(load_path))
                 except RuntimeError as e:
@@ -754,7 +838,8 @@ class RLNetworkAdapter:
                 )
                 if legacy_path is not None and _try_load(legacy_path):
                     print(
-                        f"[{agent_name}] Migrating legacy RL checkpoint from {legacy_path} to {self.model_path}"
+                        f"[{agent_name}] Migrating legacy RL checkpoint "
+                        f"from {legacy_path} to {self.model_path}"
                     )
                     # 迁移保存同样携带动作格（加载时已采纳 checkpoint 的格）
                     self.agent.save(self.model_path, extras=self._grid_extras())
@@ -865,6 +950,13 @@ class RLNetworkAdapter:
         if changed:
             self._resolve_force_indices()
 
+    def reset_state_history(self) -> None:
+        """Reset the observation window without touching replay or exploration."""
+        self.state_history = deque(
+            [np.zeros(self.feature_dim) for _ in range(self.seq_len)],
+            maxlen=self.seq_len,
+        )
+
     def _get_current_feature_vector(
         self, bandwidth_mbps, latency_ms, entropy, last_acc_prob, task_name
     ):
@@ -930,6 +1022,28 @@ class RLNetworkAdapter:
         """True if the epsilon-greedy branch should be taken (same draw as select_action)."""
         return self.agent._random.random() < self.agent.epsilon
 
+    def observe_acceptance(self, accepted: int, proposed: int) -> None:
+        """Update only after verification, for the NEXT action, excluding bonuses."""
+        if proposed:
+            self.acceptance_ema = 0.8 * self.acceptance_ema + 0.2 * accepted / proposed
+
+    def _block_features(self, probs: List[float]) -> np.ndarray:
+        # p_i is conditional on reaching i. Sum prefix survival probabilities,
+        # then squash E[length] into [0, 1) without assuming a fixed gamma.
+        survival, expected = 1.0, 0.0
+        for p in probs:
+            survival *= p
+            expected += survival
+        return np.array(
+            [
+                sum(probs) / len(probs) if probs else 0.5,
+                min(probs, default=0.5),
+                expected / (1 + expected),
+                self.acceptance_ema,
+            ],
+            dtype=np.float32,
+        )
+
     def select_config(
         self,
         bandwidth_mbps: float,
@@ -938,6 +1052,8 @@ class RLNetworkAdapter:
         entropy: float,
         task_name: str = "unknown",
         training=True,
+        *,
+        sampling_entropy: float | None = None,
     ) -> Tuple[int, float]:
         """
         Args:
@@ -950,11 +1066,31 @@ class RLNetworkAdapter:
             acc_probs: 本步接受预测头输出的接受概率列表（可为空）。
             entropy: 当前 logits 的平均熵。
             task_name: 任务名（KNOWN_TASKS 之一或 "unknown"）。
+            sampling_entropy: 实际采样行的熵；仅 rl_temperature_state 必填。
         """
         last_acc = acc_probs[-1] if len(acc_probs) > 0 else 0.5
         current_feat = self._get_current_feature_vector(
             bandwidth_mbps, latency_ms, entropy, last_acc, task_name
         )
+        if self.arp_summary:
+            current_feat = np.concatenate(
+                (current_feat, self._block_features(acc_probs))
+            )
+        if self.temperature_state:
+            if (
+                not isinstance(sampling_entropy, Real)
+                or isinstance(sampling_entropy, bool)
+                or not math.isfinite(sampling_entropy)
+                or sampling_entropy < 0
+            ):
+                raise ValueError("sampling_entropy must be finite and non-negative")
+            temp = float(self.args.temp)
+            if not math.isfinite(temp) or temp < 0:
+                raise ValueError("temp must be finite and non-negative")
+            sampling = np.array(
+                [temp, min(sampling_entropy / 10.0, 1.0)], dtype=np.float32
+            )
+            current_feat = np.concatenate((current_feat, sampling))
         self.state_history.append(current_feat)
         state_seq = np.array(self.state_history)
 
