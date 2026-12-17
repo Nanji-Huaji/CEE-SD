@@ -1,0 +1,7 @@
+variant,bandwidth_mbps,n,mean_topk,mean_threshold,distinct_actions,changed_actions_vs_0p5,changed_topk_vs_0p5,changed_threshold_vs_0p5
+paper_log_centi_sensitivity,0.5,1410,511.64255319148936,0.6525035460992908,3,0,0,0
+paper_log_centi_sensitivity,1,1410,511.64255319148936,0.6500921985815603,3,10,0,10
+paper_log_centi_sensitivity,5,1410,511.64255319148936,0.6498510638297873,3,13,0,13
+paper_log_centi_sensitivity,10,1410,493.9404255319149,0.6498510638297873,4,65,52,13
+paper_log_centi_sensitivity,20,1410,387.0468085106383,0.6498510638297873,4,379,366,13
+paper_log_centi_sensitivity,46,1410,257.34468085106386,0.6498510638297873,4,760,747,13

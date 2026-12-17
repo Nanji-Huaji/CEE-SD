@@ -1,0 +1,7 @@
+variant,bandwidth_mbps,n,mean_topk,mean_threshold,distinct_actions,changed_actions_vs_0p5,changed_topk_vs_0p5,changed_threshold_vs_0p5
+historical_camp_c_linear,0.5,1410,1024.0,0.15,1,0,0,0
+historical_camp_c_linear,1,1410,1024.0,0.15,1,0,0,0
+historical_camp_c_linear,5,1410,1024.0,0.15,1,0,0,0
+historical_camp_c_linear,10,1410,1024.0,0.15,1,0,0,0
+historical_camp_c_linear,20,1410,1024.0,0.15,1,0,0,0
+historical_camp_c_linear,46,1410,1024.0,0.15,1,0,0,0

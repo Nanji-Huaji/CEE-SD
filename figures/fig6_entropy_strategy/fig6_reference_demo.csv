@@ -1,0 +1,7 @@
+entropy_range,entropy_midpoint,avg_top_k,avg_stop_threshold,data_source
+0-1,0.5,430,0.96,notebook_demo
+1-2,1.5,265,0.94,notebook_demo
+2-4,3.0,125,0.78,notebook_demo
+4-6,5.0,35,0.68,notebook_demo
+6-8,7.0,50,0.5,notebook_demo
+8-10,9.0,78,0.22,notebook_demo

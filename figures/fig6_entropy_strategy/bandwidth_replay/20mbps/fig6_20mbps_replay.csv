@@ -1,0 +1,7 @@
+variant,bandwidth_mbps,entropy_bin,n,mean_topk,mean_threshold
+paper_cli_linear,20,"[0,1]",803,164.2540473225405,0.5353673723536738
+paper_cli_linear,20,"(1,2]",342,125.84795321637426,0.3396198830409357
+paper_cli_linear,20,"(2,4]",221,147.2579185520362,0.32782805429864253
+paper_cli_linear,20,"(4,6]",36,4.0,0.1
+paper_cli_linear,20,"(6,8]",8,4.0,0.1
+paper_cli_linear,20,"(8,10]",0,NA,NA
