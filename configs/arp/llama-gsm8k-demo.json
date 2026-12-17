@@ -1,0 +1,33 @@
+{
+  "format": "greedy-margin-entropy-v1",
+  "temperature": 0,
+  "prompts": 64,
+  "stages": {
+    "little": {
+      "proposer": "llama-68m",
+      "verifier": "tiny-llama-1.1b",
+      "bias": 0.35237647103708675,
+      "margin": 0.4737440860509216,
+      "entropy": -0.37146730913971815,
+      "prompts": 64,
+      "support": 2545,
+      "accepted": 1507
+    },
+    "draft": {
+      "proposer": "tiny-llama-1.1b",
+      "verifier": "llama-2-13b",
+      "bias": 0.3462985880744343,
+      "margin": 0.9777119267721772,
+      "entropy": -0.2822944422548092,
+      "prompts": 64,
+      "support": 4738,
+      "accepted": 4181
+    }
+  },
+  "source": {
+    "task": "gsm8k",
+    "split": "demo only: first 64 of 80 test prompts, 3-shot, sample_seed 1234",
+    "trace": "cee-trace-n80-r1",
+    "features": "FP32 CPU replay with BF16-rounded weights on archived greedy proposals"
+  }
+}

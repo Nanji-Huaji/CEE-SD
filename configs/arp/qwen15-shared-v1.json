@@ -1,0 +1,62 @@
+{
+  "format": "sampling-logistic-v1",
+  "verification": "shared_match",
+  "top_k": 0,
+  "top_p": 0.0,
+  "stages": {
+    "little": {
+      "proposer": "qwen1.5-0.5b-chat",
+      "verifier": "qwen1.5-1.8b-chat",
+      "bias": 0.7175620161899112,
+      "weights": {
+        "margin": 0.6733437045032161,
+        "entropy": -0.38432608449358274,
+        "sampling_entropy": 1.0475254538633878,
+        "selected_q": 1.237136147570882,
+        "temperature": -0.24299419313224527,
+        "log1p_margin": -0.6109639601183054,
+        "log1p_entropy": -1.0831988706837552,
+        "log1p_sampling_entropy": -0.6209610738125723,
+        "log_q": -0.15527546850250015,
+        "temperature_log_q": 0.39020422754264156,
+        "greedy": -0.04300671592988609
+      },
+      "support": 14763,
+      "accepted": 12139,
+      "temperatures": [
+        0.0,
+        0.2,
+        0.5,
+        0.7,
+        1.0
+      ]
+    },
+    "draft": {
+      "proposer": "qwen1.5-1.8b-chat",
+      "verifier": "qwen1.5-7b-chat",
+      "bias": 2.421441806984792,
+      "weights": {
+        "margin": 0.5285781382242156,
+        "entropy": 0.3194845627917417,
+        "sampling_entropy": 0.7731694626413631,
+        "selected_q": -0.5484039616615014,
+        "temperature": -0.2556844377653523,
+        "log1p_margin": -0.566533441799351,
+        "log1p_entropy": -2.942607857704759,
+        "log1p_sampling_entropy": -0.6465785584876315,
+        "log_q": 0.4683390716585655,
+        "temperature_log_q": 0.07073297283708299,
+        "greedy": 0.05030294129491271
+      },
+      "support": 6801,
+      "accepted": 5790,
+      "temperatures": [
+        0.0,
+        0.2,
+        0.5,
+        0.7,
+        1.0
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "format": "greedy-margin-entropy-v1",
+  "temperature": 0,
+  "prompts": 64,
+  "stages": {
+    "little": {
+      "proposer": "qwen3-0.6b",
+      "verifier": "qwen3-1.7b",
+      "bias": 1.0392937390091856,
+      "margin": 0.5713429300731654,
+      "entropy": -1.1176076179236742,
+      "prompts": 64,
+      "support": 2493,
+      "accepted": 2184
+    },
+    "draft": {
+      "proposer": "qwen3-1.7b",
+      "verifier": "qwen3-14b",
+      "bias": -0.1968639545657193,
+      "margin": 0.2884702888194699,
+      "entropy": -0.2045126885467048,
+      "prompts": 64,
+      "support": 5081,
+      "accepted": 4459
+    }
+  },
+  "source": {
+    "task": "gsm8k",
+    "split": "demo only: first 64 of 80 test prompts, 3-shot, sample_seed 1234",
+    "trace": "qwen3-cee-trace-n80-v1",
+    "features": "FP32 CPU replay with BF16-rounded weights on archived greedy proposals"
+  }
+}

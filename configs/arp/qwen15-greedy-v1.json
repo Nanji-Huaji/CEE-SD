@@ -1,0 +1,27 @@
+{
+  "format": "greedy-margin-entropy-v1",
+  "temperature": 0,
+  "prompts": 128,
+  "stages": {
+    "little": {
+      "proposer": "qwen1.5-0.5b-chat",
+      "verifier": "qwen1.5-1.8b-chat",
+      "bias": 0.8416371928066236,
+      "margin": 0.7600677644269462,
+      "entropy": -0.6938410316827293,
+      "prompts": 128,
+      "support": 8881,
+      "accepted": 7367
+    },
+    "draft": {
+      "proposer": "qwen1.5-1.8b-chat",
+      "verifier": "qwen1.5-7b-chat",
+      "bias": 0.4892774355343163,
+      "margin": 0.5720959348444061,
+      "entropy": -0.8783014310730316,
+      "prompts": 128,
+      "support": 5066,
+      "accepted": 4360
+    }
+  }
+}
