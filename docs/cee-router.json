@@ -1,0 +1,85 @@
+{
+  "train_trace_sha256": "176ad818e8d8e626fafce36206ff8fc738657d20fdfb030bd7643259c8c3f775",
+  "illustrative_only": [
+    {
+      "lan_mbps": 563,
+      "queue_ms": 50,
+      "switch_ms": 2,
+      "route": "full",
+      "reason": "keep",
+      "ms_per_token": {
+        "full": 38.83089868561279,
+        "end_cloud": 39.88138072824157,
+        "edge_cloud": 40.63057788632327
+      },
+      "tx_ms_per_kb": [
+        0.014209591474245116,
+        0.39999999999999997
+      ]
+    },
+    {
+      "lan_mbps": 563,
+      "queue_ms": 0,
+      "switch_ms": 2,
+      "route": "end_cloud",
+      "reason": "switch",
+      "ms_per_token": {
+        "full": 28.830898685612787,
+        "end_cloud": 27.381380728241563,
+        "edge_cloud": 28.13057788632327
+      },
+      "tx_ms_per_kb": [
+        0.014209591474245116,
+        0.39999999999999997
+      ]
+    },
+    {
+      "lan_mbps": 0.2,
+      "queue_ms": 0,
+      "switch_ms": 2,
+      "route": "edge_cloud",
+      "reason": "switch",
+      "ms_per_token": {
+        "full": 31.02212,
+        "end_cloud": 30.00045,
+        "edge_cloud": 28.49045
+      },
+      "tx_ms_per_kb": [
+        40.0,
+        0.39999999999999997
+      ]
+    },
+    {
+      "lan_mbps": 563,
+      "queue_ms": 0,
+      "switch_ms": 20,
+      "route": "full",
+      "reason": "keep",
+      "ms_per_token": {
+        "full": 28.830898685612787,
+        "end_cloud": 31.881380728241563,
+        "edge_cloud": 32.630577886323266
+      },
+      "tx_ms_per_kb": [
+        0.014209591474245116,
+        0.39999999999999997
+      ]
+    }
+  ],
+  "forecast_only": {
+    "requests": 96,
+    "predictions": 2697,
+    "rows_sha256": "a0d5d41e006d32e6671b72378d86974a26e3d1205c857b4e810107afd8802a0a",
+    "trace_sha256": "aa59a3a4b37dc5320dab322790d1bcd703cb04cf38b50986baf07b9066f1c419",
+    "mlp": {
+      "wan_tx_mae_us": 32.26958353416595,
+      "observe_plan_median_us": 42.578,
+      "observe_plan_p95_us": 56.99359999999998
+    },
+    "last_value": {
+      "wan_tx_mae_us": 31.46808881710195,
+      "observe_plan_median_us": 8.039,
+      "observe_plan_p95_us": 9.141399999999999
+    }
+  }
+}
