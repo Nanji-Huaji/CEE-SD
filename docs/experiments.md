@@ -1,70 +1,54 @@
 # Reproducing the Main Experiments
 
-This guide explains how to reproduce the results in Table V. Choose a starting point based on the data you have:
-
-- **If you have the paper archive**, you only need a CPU. You can [replay the archived DSD run](#archive-record) or [read the verified Table V results from the CSV](#main-table).
-- **If you do not have the archive**, first [generate a DSD record on a GPU](#fresh-record), then use the same CPU replay command. This reproduces the procedure; the timings depend on your GPU.
+- **For a new Table V run**, [select a `main20` configuration](#fresh-record) and decode directly with simulated 20 Mbps WAN. Use the resulting metrics without replay. Timings depend on your GPU.
+- **For an archive check**, you only need a CPU. You can [replay the archived DSD run](#archive-record) or [inspect the historical CSV](#main-table). This is a separate procedure, not a prerequisite for `main20`.
 
 > A standard `git clone` does not include `experiments/paper_dispatch/`. The paper archive contains the original run records, the verified CSV, and the 20 Mbps dispatch script.
 
 The [three CEE-SD policy experiments](#policy-analysis) at the end of this guide are separate from Table V.
 
-## Where the 45 results in Table V come from
+## The 45 configurations in `main20`
+
+> **Draft-model correction.** DSD, DSSD, TK-SLT and CUHLM share the same Little and Target checkpoints within each family. Only CEE-SD uses the middle model. The [current A800 inputs](../benchmarks/device_latency/anchored/main20_inputs.csv) replace all nine historical Middle-DSSD runs with fresh Little-DSSD decodes. Replaying communication cannot change a draft model.
+
+For device placement comparisons, use the [default Orin → RTX 4090 → A800 analysis](../benchmarks/device_latency/README.md). Run `python3 -B benchmarks/device_latency/view.py` to inspect all 45 native references and available conditional estimates. The four two-model baselines skip the middle device. Uncalibrated rows have empty throughput and Pareto fields. Neither the analyzer nor the GPU reference launcher performs a live three-machine deployment.
 
 Table V compares five methods across three model families (Llama, Qwen1.5, and Qwen3) and three tasks (MT-Bench in `noeval` mode, GSM8K, and HumanEval): 3 × 3 × 5 = 45 configurations. Within each model family and task, all five methods use the same target model and questions.
 
 - Each configuration uses 80 questions and generates at most 128 new tokens per turn. MT-Bench has two turns per question, for a total of 160 generations.
 - The models run on GPUs in BF16 without quantization. Communication time is simulated from message sizes and link conditions.
-- The device–edge link is fixed at 563 Mbps. The nominal edge–cloud bandwidth is 20 Mbps.
+- The device–edge link is 563 Mbps. Both WAN rates are set to 20 Mbps with a 2 Mbps floor. The `static` trace varies over time. DSD uses `gamma=3`, DSSD and TK-SLT use `gamma=8`.
 
-| Method | How the 20 Mbps result was obtained | Configurations |
-| --- | --- | ---: |
-| DSD, TK-SLT, DSSD, CUHLM | In the Table V configurations, these baselines do not change their decoding policy with bandwidth. Replay the per-round edge–cloud byte counts from the 46 Mbps GPU runs on a CPU at 20 Mbps. The generated tokens, measured compute time, and target forward-pass counts stay unchanged. DSD uses `gamma=3`. | 36 |
-| CEE-SD | Even with frozen policy weights, the controller uses bandwidth to choose the compression width and draft early-stop threshold. Those choices can change the draft itself, so these configurations were decoded again under the simulated 20 Mbps link, each on one RTX A6000. | 9 |
-
-The [`paper_rerun` runner](<../src/experiments/paper_rerun.py#L433-L436>) uses the [`main46` stage](<../src/experiments/matrix.py#L225-L232>) for the 46 Mbps reference runs; it has no separate `main20` stage. Before comparing runs, check the recorded inputs, hardware, and communication accounting rules against the [experiment protocol](<protocol.md>).
+The [runner](<../src/experiments/paper_rerun.py>) uses the [staged matrix](<../src/experiments/matrix.py>) for all five methods. For the nine CEE-SD rows, look for `rl_state=log/centi` in the preview. Archived WAN20 CEE-SD runs used `linear/linear`. Obtain fresh cell IDs and decode again: changing the policy inputs can change the proposals, so replaying communication alone cannot correct those rows. `main46` is an optional 46 Mbps reference, not an input to `main20`. Before comparing, check the recorded inputs, hardware, and communication accounting against the [protocol](<protocol.md>).
 
 ## Reproduce one row: Llama / GSM8K / DSD
 
-Run the following commands from the repository root in the same shell session. Choose **one** input below (A or B), then run the replay command.
+Run the following commands from the repository root in the same shell session. Use the direct procedure below for new measurements. The [archive replay](#archive-record) is optional and uses a different input.
 
 Before you start:
 
 1. Follow the [setup instructions](<../README.md#setup>) to activate the project's Python environment.
 2. Initialize the [submodules](<../.gitmodules#L1-L6>): clone with `--recurse-submodules`, or run `git submodule update --init --recursive` in an existing checkout.
 
-<a id="archive-record"></a>
-
-### Input A: Use the paper archive (CPU only)
-
-With the archive in `experiments/paper_dispatch/`, select the metrics file from the 46 Mbps DSD run:
-
-```sh
-ARCH=experiments/paper_dispatch
-METRICS="$ARCH/20261122-1706/runs/s06-perf/cells/31422e0d67f784c2/dist_spec_gsm8k_metrics.json"
-```
-
-Skip to [Replay at 20 Mbps](#replay).
-
 <a id="fresh-record"></a>
 
-### Input B: Generate a new 46 Mbps record (GPU required)
+### Generate a new 20 Mbps result (GPU required only for step 3)
 
 **Step 1: Preview and select the configuration.** `--dry-run` lists configurations without loading any models. The first column of each configuration row is its full ID; the hash at the end depends on the configuration. Select the single Llama / GSM8K / DSD entry, then preview it again:
 
 ```sh
-python -m src.experiments.paper_rerun --stage main46 --dry-run
-CELL_ID=$(python -m src.experiments.paper_rerun --stage main46 --dry-run |
+python -m src.experiments.paper_rerun --stage main20 --dry-run
+CELL_ID=$(python -m src.experiments.paper_rerun --stage main20 --dry-run |
   awk '$1 ~ /^llama[.]gsm8k[.]dist_spec[.]/ {id=$1; n++} END {if (n==1) print id}')
-python -m src.experiments.paper_rerun --stage main46 --cells "${CELL_ID:?Expected exactly one matching configuration}" --dry-run
+python -m src.experiments.paper_rerun --stage main20 --cells "${CELL_ID:?Expected exactly one matching configuration}" --dry-run
 ```
 
-Look for `dry-run`, `cells=1/…`, and `dist_spec` in the output. `unassigned` means no GPU has been assigned yet. To select a different method, see the [mode inventory](<modes_inventory.md>). **Keep `--cells` when executing the run; omitting it selects the entire `main46` stage.**
+Look for `cells=1/45`, `dist_spec.bw20.g3-`, `floor=2Mbps` and `draft=llama-68m` in the output. `unassigned` means no GPU has been assigned yet. To select a different method, see the [mode inventory](<modes_inventory.md>). **Keep `--cells` when executing the run; omitting it selects the entire `main20` stage.**
 
 **Step 2: Run the preflight check.**
 
 ```sh
-python -m src.experiments.paper_rerun --stage main46 --cells "${CELL_ID:?Select a configuration first}" --preflight
+python -m src.experiments.paper_rerun --stage main20 --cells "${CELL_ID:?Select a configuration first}" --preflight
 ```
 
 Preflight does not require a GPU, start a worker, or write experiment results. If it reports missing local inputs, supply them before continuing. Only some methods need acceptance heads or RL weights; see [models and checkpoints](<../README.md#models-acceptance-heads-and-rl-checkpoints>).
@@ -72,7 +56,7 @@ Preflight does not require a GPU, start a worker, or write experiment results. I
 **Step 3: Execute the run.** Set `GPU_GROUP` to the physical GPU ID allocated to this worker, or a comma-separated list for a multi-GPU allocation. Do not expand the set of visible devices. Set `RUN_ID` to a new, unused run name. The following command starts GPU inference and writes the results to disk:
 
 ```sh
-python -m src.experiments.paper_rerun --stage main46 --cells "${CELL_ID:?Select a configuration first}" \
+python -m src.experiments.paper_rerun --stage main20 --cells "${CELL_ID:?Select a configuration first}" \
   --execute --gpus "${GPU_GROUP:?Confirm your GPU allocation first}" --run-id "${RUN_ID:?Set a new run name first}"
 ```
 
@@ -87,18 +71,25 @@ Select the per-configuration metrics file, not the run summary:
 METRICS="experiments/paper_reruns/${RUN_ID:?}/cells/${CELL_ID##*.}/dist_spec_gsm8k_metrics.json"
 ```
 
+The metrics already reflect WAN20. **Stop here for a new run.**
+
+<a id="archive-record"></a>
 <a id="replay"></a>
 
-### Replay at 20 Mbps (either input; CPU only)
+### Optional: replay an archived 46 Mbps DSD record at 20 Mbps (CPU only)
+
+The original archive decoded CEE-SD at 20 Mbps, but replayed the communication of the 36 fixed-method runs from 46 Mbps. This example checks one historical DSD value. Do not use replay to replace a new measurement, especially for adaptive CEE-SD or a different draft model.
 
 ```sh
-COMM_TRACE='' python scripts/rebill.py "${METRICS:?Choose input A or B first}" --bandwidth 20 --floor 2 \
+ARCH=experiments/paper_dispatch
+OLD_METRICS="$ARCH/20261122-1706/runs/s06-perf/cells/31422e0d67f784c2/dist_spec_gsm8k_metrics.json"
+COMM_TRACE='' python scripts/rebill.py "$OLD_METRICS" --bandwidth 20 --floor 2 \
   --bw-model fluid --round-trip per_round --ntt-ms 50 --batch-delay-ms 50
 ```
 
 [`scripts/rebill.py`](<../scripts/rebill.py#L119-L148>) reads `comm_trace_edge_cloud` from the record and replays the transfers against the measured `static` network trace. The 20 Mbps value is **nominal**, not a constant rate. The script keeps the original byte counts and compute time, replaces the communication and queuing times, and does not regenerate tokens. Check that the byte-count comparison shows `✓` before reading the new throughput. Older metrics files without a per-round trace cannot be replayed.
 
-For the archived run, communication time rises from 450.8 s to 686.3 s, and the displayed throughput falls from 11.135 to **8.865 tokens/s**. Table V reports **8.86** because it rounds the underlying value, `8.864882…`, directly to two decimal places. Do not round the displayed value a second time. With input B, replay uses the compute time measured on your own GPU, so the throughput can differ.
+For the archived run, communication time rises from 450.8 s to 686.3 s, and the displayed throughput falls from 11.135 to **8.865 tokens/s**. The archive reports **8.86** because it rounds `8.864882…` directly to two decimal places. This is not a new `main20` measurement.
 
 <a id="main-table"></a>
 
@@ -136,7 +127,7 @@ Llama / GSM8K at 20 Mbps, 80 questions:
 | Method | Throughput (tokens/s) | Estimated cloud verification cost (USD per 80 questions) | Cloud draft acceptance (%) | Communication time (ms per generated token) | Cloud forward passes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | DSD | 8.86 | 0.15 | 42.06 | 67.02 | 4566 |
-| DSSD | 20.55 | 0.07 | 48.94 | 17.15 | 2134 |
+| DSSD (archived 1.1B draft only) | 20.55 | 0.07 | 48.94 | 17.15 | 2134 |
 | TK-SLT | 15.39 | 0.14 | 21.01 | 20.53 | 3900 |
 | CUHLM | 6.95 | 0.32 | — | 47.54 | 9718 |
 | CEE-SD | **24.01** | 0.08 | 57.18 | 11.28 | 2191 |
@@ -147,7 +138,7 @@ How to read the columns:
 - **Estimated cost** is based on calibrated cloud forward-pass times.
 - **Cloud draft acceptance** is `100 × draft_accepted_tokens / draft_generated_tokens`. [CUHLM](<../src/baselines/cuhlm.py#L217-L306>) sends low-confidence proposals to the cloud for verification but can finalize others locally. Its counter combines both paths, so the table reports `—` rather than a cloud acceptance rate.
 
-CEE-SD makes slightly more cloud forward passes than DSSD, the fastest baseline (2,191 vs. 2,134). However, it spends less time communicating per generated token (11.28 ms vs. 17.15 ms), and its throughput is 16.8% higher.
+The archived DSSD number above used a 1.1B draft instead of DSD's 68M. Do not use that row to rank the corrected baselines or claim a speedup.
 
 **Recompute CEE-SD throughput.** In the original code cell of the [breakdown notebook](<../notebooks/table_generator_ver2.ipynb>), replace the final `main()` call with the following, then run the cell:
 
@@ -202,12 +193,13 @@ The two settings have the same reported cloud draft acceptance. With `k=1024`, e
 
 Hold `k=128` and compare main-stage early-stop thresholds of 0.4 and 0.8 on the same ten GSM8K questions. In [`per_token` mode](<../src/adapter.py#L118-L131>), drafting stops when the most recent token's predicted rejection probability exceeds the threshold. The target model's verification rule does not change. Set both the initial threshold and the policy override so that the chosen value applies from the first proposal.
 
-The following commands run GPU decoding twice under the [46 Mbps `paper_table5` preset](<../src/protocols.py#L274-L289>). First make sure the base models, acceptance heads, and policy weights are available. From the repository root, set `GPU` to an allocated device and choose a new `RUN_ID`. Neither output directory should already exist.
+This separate policy sweep explicitly keeps its historical 46 Mbps WAN and 5 Mbps floor instead of inheriting the [20 Mbps `paper_table5` defaults](<../src/protocols.py#L279-L291>). First make sure the base models, acceptance heads, and policy weights are available. From the repository root, set `GPU` to an allocated device and choose a new `RUN_ID`. Neither output directory should already exist.
 
 ```sh
 for t in 0.4 0.8; do
   CUDA_VISIBLE_DEVICES="${GPU:?Confirm your GPU allocation first}" python -m eval.eval_gsm8k \
     --eval_mode adaptive_tridecoding --protocol paper_table5 --eval_data_num 10 \
+    --edge_cloud_bandwidth 46 --cloud_end_bandwidth 46 --min_bandwidth_mbps 5 \
     --little_model llama-68m --draft_model tiny-llama-1.1b --target_model llama-2-13b \
     --use_rl_adapter --disable_rl_update --gamma1 16 --gamma2 16 \
     --transfer_top_k 128 --rl_force_topk 128 --arp_stop_mode per_token \

@@ -31,7 +31,7 @@ python -m pip install --require-hashes -r requirements.txt
 
 ## Quickstart: run one MT-Bench question
 
-This example loads a **TinyLlama 1.1B draft** and a **Llama 2 13B target**. Both can run on one GPU if they and their caches fit; the default does not quantize this pair to 4-bit.
+These two smoke tests use a **TinyLlama 1.1B draft** and a **Llama 2 13B target**. They are not Table V configurations: the Llama DSD and DSSD rows in `main20` both use the 68M draft. Both demo models can run on one GPU if they and their caches fit; the default does not quantize this pair to 4-bit.
 
 If the weights are not already in the configured local directories, download the two snapshots below. The Llama 2 repository is gated: obtain access for your Hugging Face account, then sign in with `hf auth login` or supply `HF_TOKEN` in your environment.
 
@@ -73,40 +73,48 @@ DSSD models only the edge–cloud link. Here 23.6 Mbps is the **target mean** of
 ## Paper experiments
 
 These stages rerun the experiments with the current code; they are not the published scores. Each configuration is one method, model family, task, and operating point. For a single 20 Mbps Table V result, follow the [DSD walkthrough](docs/experiments.md). For earlier protocols and implementation notes, see the [documentation archive](archive/docs-public-20261203/README.md).
-<!-- TODO: change main46 to main 20 due to exp config changed in the paper -->
+
+**Table V now uses `main20`.** All five methods decode with a simulated WAN target of 20 Mbps (floor 2 Mbps); no bandwidth replay is needed. DSD, DSSD, TK-SLT and CUHLM use the same Little and Target checkpoints within each family. Only CEE-SD adds the middle model. Historical DSSD runs with a middle draft are not valid controls.
+
+**Device analysis defaults to Jetson AGX Orin → RTX 4090 → A800.** [View the main20 estimates and Pareto results](benchmarks/device_latency/README.md) or run `python3 -B benchmarks/device_latency/view.py`. These are conditional substitutions, not live three-host timings. Only CEE-SD uses the 4090. Qwen1.5 is unranked until Orin 0.5B calibration is available. The GPU launcher below still collects the native reference clocks.
+
 | Stage | Configurations | What to run |
 | --- | ---: | --- |
-| `main46` | 45 | 46 Mbps reference runs: 3 model families × 3 tasks × 5 methods. |
-| `core` | 63 | Includes `main46`, 9 CEE+ comparisons and 9 matched-window Static controls. |
+| `main20` | 45 | Table V: 3 model families × 3 tasks × 5 methods at 20 Mbps. |
+| `core` | 63 | `main20` plus `cee-plus20` (9) and matched-window `static20` (9), all at 20 Mbps. |
 | `lowbw` | 90 | Adds 10 and 5 Mbps. Run after `core` if you want all performance results. |
 | `performance` | 153 | Union of `core` and `lowbw`; **do not** run it again after those two. |
 | `quality` | 24 proposed | Preview or preflight only. Execution is disabled. |
 
-Start with a CPU-only preview. It lists configurations without opening models, probing GPUs, or launching workers. The separate `core` preflight runs offline. It requires all nine local models across Llama, Qwen1.5, and Qwen3 (the six Qwen directories must be reachable as `Qwen/Qwen…` from the repository root), the six acceptance heads, and the deployed fluid-v3 RL checkpoints and replay buffers for both roles. It also requires the bandwidth trace, local MT-Bench questions, and prepared `datasets` test caches for `gsm8k` (`main`) and `openai_humaneval`.
+The explicit `main46`, `cee-plus46` and `static46` reference stages remain at 46 Mbps. They are not part of `core` or `performance`.
+
+Start with a CPU-only preview. It lists configurations without opening models, probing GPUs, or launching workers. The separate `main20` preflight runs offline. It requires all nine local models across Llama, Qwen1.5, and Qwen3 (the six Qwen directories must be reachable as `Qwen/Qwen…` from the repository root), the six acceptance heads, and the deployed fluid-v3 RL checkpoints and replay buffers for both roles. It also requires the bandwidth trace, local MT-Bench questions, and prepared `datasets` test caches for `gsm8k` (`main`) and `openai_humaneval`.
 
 ```bash
-python -m src.experiments.paper_rerun --stage core --dry-run
+python -m src.experiments.paper_rerun --stage main20 --dry-run
 # Requires local assets; still does not start GPU jobs:
-python -m src.experiments.paper_rerun --stage core --preflight
+python -m src.experiments.paper_rerun --stage main20 --preflight
 ```
 
 Reserve the GPUs first and pass their physical `nvidia-smi` indices. One `--gpus` flag defines the ordered devices visible to one worker: `--gpus 0` runs on one GPU; `--gpus 0,1` lets the model loader place a configuration across both. To run different configurations in parallel, repeat the flag with disjoint groups, e.g. `--gpus 0 --gpus 1` for the original one-worker-per-card layout. The runner does not require a particular GPU model or minimum VRAM. The 48 GB cards used for the original schedule are a sizing reference, not a guarantee that a given placement fits.
 
 **Comparing performance:** GPU model, device order, interconnect, and cross-GPU transfers can change measured throughput and latency even when the simulated link settings are identical. Compare methods using the same hardware and placement, or report layouts separately. The manifest records the GPUs visible to each configuration; check the worker log for loading decisions. Visibility does not guarantee every GPU is used.
 
+**Llama / MT-Bench:** The generic runner does not install the archive's `graph-headroom-v1` patch. The [graph cache reuse check](src/model_gpu.py#L398-L415) can leave insufficient space for generation on a long second turn. Preflight does not test this. Verify the graph build across all matched methods before running the entire stage; do not truncate the conversations or mix measurements from different builds.
+
 After preflight, set `GPUS` to your allocated group (e.g. `0,1`) and use a fresh run ID:
 
 ```bash
-python -m src.experiments.paper_rerun --stage core --execute \
+python -m src.experiments.paper_rerun --stage main20 --execute \
   --gpus "${GPUS:?set allocated physical GPU indices}" \
-  --run-id "core-$(date -u +%Y%m%dT%H%M%SZ)"
+  --run-id "main20-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
 Results go to `experiments/paper_reruns/<run-id>/`: `manifest.json` records the inputs and placement, `cells/` holds per-configuration results, `logs/` holds worker logs, and `summary.json` is updated as cells finish. The runner **does not resume or overwrite** a run ID. For a pilot, pass `--cells` with IDs from the preview. Use `--exclude-cells` in a new run to skip successful pilot cells only if the code, environment, hardware, weights, traces, and selected samples match.
 
 ### Legacy parameter sweep
 
-The legacy launcher is for environment-tunable sweeps. Its default is **135** configurations across 46, 10, and 5 Mbps, not the 45 configurations of the main table. **Without `--dry-run` it starts jobs.**
+The legacy launcher defaults to **135** configurations across 20, 10, and 5 Mbps (`main20` + `lowbw`). It accepts environment overrides such as `EXP_GAMMA_SCHEDULE=legacy` (uniform γ=3) and `CEESD_GAMMA1`/`CEESD_GAMMA2`. Use the staged launcher above for the fixed paper settings. **Without `--dry-run` the legacy launcher starts jobs.**
 
 ```bash
 python exp.py --dry-run
