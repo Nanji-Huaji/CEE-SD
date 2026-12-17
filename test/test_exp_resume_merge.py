@@ -129,6 +129,24 @@ class TestRunIdentity:
         )
         assert exp.run_identity(base) == exp.run_identity(explicit)
 
+    def test_cee_verification_and_sampling_controller_are_distinct(self, tmp_path):
+        legacy = make_entry(exp_name="legacy")
+        base = dict(legacy["config"], temp=0.7)
+        legacy["config"] = base
+        explicit = dict(base, cee_verification="rejection", arp_predictor="head",
+                        use_rl_adapter=False, rl_arp_summary=False)
+        assert exp.run_identity(base) == exp.run_identity(explicit)
+        independent = dict(base, cee_verification="token_match")
+        fixed = dict(base, cee_verification="shared_match")
+        fitted = dict(fixed, arp_predictor="calibration.json")
+        v3cal = dict(fitted, use_rl_adapter=True)
+        pending = [independent, fixed, fitted, dict(fixed, use_rl_adapter=True),
+                   v3cal, dict(v3cal, rl_arp_summary=True)]
+        path = dump_summary(tmp_path, [legacy])
+        assert exp.filter_configs_for_resume([explicit, *pending], path) == pending
+        assert len(exp.merge_summaries([legacy], [dict(legacy, config=c)
+                                                   for c in [explicit, *pending]])) == 7
+
     def test_int_and_float_bandwidth_agree(self):
         """46 与 46.0 是同一个带宽，不该算成两个实验。"""
         first = make_entry()["config"]
@@ -268,7 +286,7 @@ class TestPerModeTransferTopK:
         by_value = exp.filter_configs_by_mode(
             exp.config_to_run, "dist_spec,dist_split_spec"
         )
-        # 2 方法 × 3 系列 × 3 数据集 × 带宽阶梯（2026-10-09 起 [46,10,5]）
+        # 2 方法 × 3 系列 × 3 数据集 × 带宽阶梯（20/10/5 Mbps）
         assert len(by_name) == 2 * 3 * 3 * len(exp.edge_cloud_bandwidth)
         assert by_name == by_value
 
@@ -312,6 +330,93 @@ class TestPerModeThreshold:
             )
         for mode in ("dist_spec", "dist_split_spec", "adaptive_tridecoding"):
             assert by_mode[mode] == {exp.UNCERTAINTY_THRESHOLD_DEFAULT}
+
+
+class TestStateScalingIdentity:
+    """CEE-SD 的 RL 状态缩放属于实验语义，不能让 log/centi 复用旧 linear 记录。"""
+
+    @pytest.mark.parametrize(
+        "field,value",
+        [
+            ("state_bw_scaling", "log"),
+            ("state_latency_scaling", "centi"),
+            ("state_latency_scaling", "log"),
+        ],
+    )
+    def test_distinguishes_scaling(self, field, value):
+        base = make_entry()["config"]
+        other = make_entry()["config"]
+        other[field] = value
+        assert exp.run_identity(base) != exp.run_identity(other)
+
+    def test_legacy_record_means_linear(self):
+        """旧汇总没有这两个键，等价于当时的默认 linear/linear。"""
+        legacy = make_entry()["config"]
+        explicit = dict(
+            legacy,
+            state_bw_scaling="linear",
+            state_latency_scaling="linear",
+        )
+        assert exp.run_identity(legacy) == exp.run_identity(explicit)
+
+    def test_legacy_cee_record_does_not_hide_log_centi_run(self, tmp_path):
+        legacy = make_entry(mode="adaptive_tridecoding")
+        path = dump_summary(tmp_path, [legacy])
+        pending = make_entry(mode="adaptive_tridecoding")["config"]
+        pending.update(state_bw_scaling="log", state_latency_scaling="centi")
+        assert exp.filter_configs_for_resume([pending], path) == [pending]
+
+    def test_merge_keeps_scaling_variants(self):
+        legacy = make_entry(exp_name="legacy")
+        scaled = make_entry(exp_name="scaled")
+        scaled["config"].update(state_bw_scaling="log", state_latency_scaling="centi")
+        assert len(exp.merge_summaries([legacy, scaled])) == 2
+
+    def test_log_centi_run_converges_after_success(self, tmp_path):
+        legacy = make_entry(exp_name="legacy")
+        rerun = make_entry(exp_name="scaled")
+        rerun["config"].update(state_bw_scaling="log", state_latency_scaling="centi")
+        merged = exp.merge_summaries([legacy], [rerun])
+        path = dump_summary(tmp_path, merged)
+        assert exp.filter_configs_for_resume([rerun["config"]], path) == []
+
+    def test_unrelated_baseline_history_is_reused(self, tmp_path):
+        """给旧记录补默认缩放值，不能把无关基线的历史结果变成待跑。"""
+        done = make_entry(mode="dist_spec")
+        path = dump_summary(tmp_path, [done])
+        pending = make_entry(mode="dist_spec")["config"]
+        assert exp.filter_configs_for_resume([pending], path) == []
+
+
+class TestSamplingIdentity:
+    """非零温度配置必须和旧的贪心记录区分，否则续跑会误判为已完成。"""
+
+    def test_legacy_record_uses_worker_defaults(self):
+        legacy = make_entry()["config"]
+        explicit = dict(legacy, temp=0.0, top_k=0, top_p=0.95, seed=1234)
+        assert exp.run_identity(legacy) == exp.run_identity(explicit)
+
+    @pytest.mark.parametrize(
+        "field,value",
+        [
+            ("temp", 0.7),
+            ("top_k", 50),
+            ("top_p", 0.5),
+            ("seed", 4321),
+        ],
+    )
+    def test_distinguishes_sampling(self, field, value):
+        base = make_entry()["config"]
+        other = make_entry()["config"]
+        other[field] = value
+        assert exp.run_identity(base) != exp.run_identity(other)
+
+    def test_legacy_greedy_record_does_not_hide_warm_run(self, tmp_path):
+        legacy = make_entry()
+        path = dump_summary(tmp_path, [legacy])
+        pending = make_entry()["config"]
+        pending["temp"] = 0.7
+        assert exp.filter_configs_for_resume([pending], path) == [pending]
 
 
 class TestLoadSummary:

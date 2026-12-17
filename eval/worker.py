@@ -30,18 +30,19 @@ _EVALUATORS = {
 
 def build_argv(config: dict) -> list[str]:
     """Use exactly the CLI parser's protocol, defaults, and alias resolution."""
+    temp = config.get("temp")
     argv = [
         "--protocol",
         config.get("protocol", "paper_table5"),
         "--comm_accounting",
         "honest",
         "--temp",
-        "0.0",
+        str(0.0 if temp in (None, "") else temp),
     ]
     # The remaining ExpConfig fields are CLI options. Placement is the worker's
     # environment; the dataset chooses the entry point, not a parser option.
     for key, value in config.items():
-        if key in {"protocol", "eval_dataset", "CUDA_VISIBLE_DEVICES"}:
+        if key in {"protocol", "eval_dataset", "CUDA_VISIBLE_DEVICES", "temp"}:
             continue
         if key == "eval_data_num" and value is None:
             if not config.get("run_full_dataset"):

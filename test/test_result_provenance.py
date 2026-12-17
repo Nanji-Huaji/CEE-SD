@@ -41,6 +41,21 @@ def test_save_dict_carries_provenance():
     assert result["git_dirty"] in (True, False, None)
 
 
+def test_metrics_record_rl_input_scaling_and_sampling_separately():
+    args = _minimal_args()
+    args.use_rl_adapter = True
+    args.state_bw_scaling, args.state_latency_scaling = "log", "centi"
+    args.temp, args.top_k, args.top_p, args.seed = 0.7, 0, 0.95, 1235
+    result = ExpPrint(args).get_save_dict(_minimal_metrics())
+    assert (result["state_bw_scaling"], result["state_latency_scaling"]) == ("log", "centi")
+    assert (result["temp"], result["top_k"], result["top_p"], result["seed"]) == (
+        0.7, 0, 0.95, 1235
+    )
+    args.use_rl_adapter = False
+    result = ExpPrint(args).get_save_dict(_minimal_metrics())
+    assert "state_bw_scaling" not in result and "state_latency_scaling" not in result
+
+
 def test_provenance_cached_per_process():
     """同一进程内重复调用不重复 spawn git（get_save_dict 每样本都会调）。"""
     first = _git_provenance()

@@ -39,6 +39,14 @@ class _ExplicitProtocol(TypedDict, total=False):
 
     protocol: str
     seed: int
+    temp: float
+    cee_verification: str
+    arp_predictor: str
+    rl_arp_summary: bool
+    top_k: int
+    top_p: float
+    state_bw_scaling: str
+    state_latency_scaling: str
     model_source: str
     model_dtype: str
     little_quantization: str

@@ -197,6 +197,20 @@ class ExpPrint:
         eval_result["min_bandwidth_mbps"] = float(
             getattr(self.args, "min_bandwidth_mbps", 5.0)
         )
+        # Keep sampler top_k separate from the policy's transfer_top_k action.
+        for field in ("temp", "top_k", "top_p", "seed"):
+            if hasattr(self.args, field):
+                eval_result[field] = getattr(self.args, field)
+        if getattr(self.args, "use_rl_adapter", False):
+            for field in ("state_bw_scaling", "state_latency_scaling"):
+                eval_result[field] = getattr(self.args, field, "linear")
+        predictor = getattr(self.args, "arp_predictor", None)
+        if predictor is not None:
+            eval_result["arp_predictor"] = str(predictor)
+            eval_result["arp_stop_mode"] = getattr(
+                self.args, "arp_stop_mode", "cumulative"
+            )
+            eval_result["rl_arp_summary"] = getattr(self.args, "rl_arp_summary", False)
         # checkpoint provenance（manifest 校验结果；见 src/checkpoint_provenance.py）
         eval_result["checkpoints"] = dict(
             getattr(self.args, "_checkpoint_provenance", {})

@@ -12,13 +12,24 @@ from .config import ExpConfig
 
 # An experiment name contains a timestamp; the allocated GPU can also change on
 # retry. Neither belongs in the historical resume/merge key. Older summaries
-# lack the accounting fields and used these CLI defaults.
-_ACCOUNTING_DEFAULTS = {
+# lack the accounting, state-scaling and sampling fields; these are the defaults
+# those runs used, so old records still match equivalent explicit settings.
+_LEGACY_IDENTITY_DEFAULTS = {
     "transfer_top_k": 300,
     "charge_residual_payload": True,
     "comm_round_trip_mode": "per_round",
     "transfer_top_k_cap": 0,
     "prob_payload_bits": 16,
+    "state_bw_scaling": "linear",
+    "state_latency_scaling": "linear",
+    "cee_verification": "rejection",
+    "arp_predictor": "head",
+    "use_rl_adapter": False,
+    "rl_arp_summary": False,
+    "temp": 0.0,
+    "top_k": 0,
+    "top_p": 0.95,
+    "seed": 1234,
 }
 RUN_IDENTITY_FIELDS = (
     "eval_dataset",
@@ -41,7 +52,7 @@ RUN_IDENTITY_FIELDS = (
     "num_samples_per_task",
     "sample_seed",
     "random_sample",
-    *_ACCOUNTING_DEFAULTS,
+    *_LEGACY_IDENTITY_DEFAULTS,
 )
 
 
@@ -54,9 +65,12 @@ def _identity_value(value):
 def run_identity(config: dict) -> tuple:
     """Historical result key, not the model compatibility key used for scheduling."""
     key = tuple(
-        (field, _identity_value(config.get(field, _ACCOUNTING_DEFAULTS.get(field))))
+        (
+            field,
+            _identity_value(config.get(field, _LEGACY_IDENTITY_DEFAULTS.get(field))),
+        )
         for field in RUN_IDENTITY_FIELDS
-        if field in config or field in _ACCOUNTING_DEFAULTS
+        if field in config or field in _LEGACY_IDENTITY_DEFAULTS
     )
     if config.get("eval_mode") == "specedge":
         limit = specedge_candidate_limit(
