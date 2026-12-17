@@ -14,7 +14,7 @@ import torch
 @dataclass(frozen=True, eq=False)
 class CeeProposal:
     tokens: torch.Tensor
-    probabilities: torch.Tensor
+    probabilities: torch.Tensor | None  # token_match never snapshots or sends q.
     prefix_len: int
     entropy_source: torch.Tensor | None = None
     computation_time: float = 0.0
@@ -30,8 +30,8 @@ class CeeVerification:
     accepted_end: int
     token: torch.Tensor
     all_accepted: bool
-    carried_probabilities: torch.Tensor
-    wire_probabilities: torch.Tensor
+    carried_probabilities: torch.Tensor | None
+    wire_probabilities: torch.Tensor | None
     skipped: bool = False
 
 

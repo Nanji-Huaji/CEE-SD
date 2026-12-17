@@ -1,6 +1,6 @@
 from src.metrics import DecodingMetrics
 from src.metrics_dumper import ArgsLike
-from src.mode_features import specedge_candidate_limit
+from src.mode_features import CEE_TOKEN_MATCH_MODES, ID_VERIFIERS, specedge_candidate_limit
 import json
 import os
 import random
@@ -273,6 +273,13 @@ class ExpPrint:
                     label = "paper"
                 else:
                     label = "mixed"  # 标称预设不描述本模式的实际行为
+        if self.args.eval_mode in CEE_TOKEN_MATCH_MODES:
+            verification = getattr(self.args, "cee_verification", "rejection")
+            eval_result["cee_verification"] = verification
+            if verification in ID_VERIFIERS:
+                # Round-trip policy still applies, but there is no residual payload.
+                label = verification
+                eval_result["charge_residual_payload"] = False
         eval_result["comm_accounting"] = label
         eval_result["stochastic_ntt"] = bool(
             getattr(self.args, "stochastic_ntt", False)

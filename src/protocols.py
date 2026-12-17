@@ -463,12 +463,19 @@ def render_effective_report(
     )
 
     # 计费口径 + 真实消费
-    lines.append(
-        "    计费       "
-        f"round_trip={_fmt(getattr(args, 'comm_round_trip_mode', '?'))} · "
-        f"charge_residual={_fmt(getattr(args, 'charge_residual_payload', '?'))} · "
-        f"topk_cap={_fmt(getattr(args, 'transfer_top_k_cap', '?'))}"
-    )
+    verification = getattr(args, "cee_verification", "rejection")
+    billing = f"    计费       round_trip={_fmt(getattr(args, 'comm_round_trip_mode', '?'))}"
+    if verification in ("token_match", "shared_match"):
+        seed = "和每条链路一次的 8 B 种子" if verification == "shared_match" and args.temp > 0 else ""
+        lines.append(
+            f"{billing} · CEE-SD {verification}：两级只传 token ID、接受长度{seed}，"
+            "不使用残差、概率载荷或 transfer_top_k。"
+        )
+    else:
+        lines.append(
+            f"{billing} · charge_residual={_fmt(getattr(args, 'charge_residual_payload', '?'))} · "
+            f"topk_cap={_fmt(getattr(args, 'transfer_top_k_cap', '?'))}"
+        )
     if consumption.source == "unknown":
         if mode in MODE_FEATURES:
             lines.append(

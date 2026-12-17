@@ -44,6 +44,7 @@ def run_cee(monkeypatch):
     for key in (
         "CACHE_CHECK_TRACE",
         "ARP_CALIB_TRACE",
+        "ARP_FIT_TRACE",
         "TOPK_TRACE",
         "COMM_TRACE",
         "APPEND_TRACE",
@@ -67,6 +68,10 @@ def run_cee(monkeypatch):
         gamma2=1,
         topk=0,
         uniform=None,
+        quantile=None,
+        verification=None,
+        temp=1.0,
+        ablation="static",
         opportunistic=False,
         eos=None,
         early_stop=False,
@@ -80,8 +85,15 @@ def run_cee(monkeypatch):
             instances = []
             scripts = rows or {}
             metadata_calls = 0
+            last_context = None
 
             def forward_context(self, prefix):
+                # Absolute row scripts alone cannot detect reuse of a rejected ID.
+                if self.role == "target":
+                    if self.last_context is not None:
+                        n = self.current_length
+                        assert torch.equal(prefix[:, :n], self.last_context[:, :n])
+                    self.last_context = prefix.clone()
                 self.hidden_states = torch.zeros((1, 1, 1))
                 return super().forward_context(prefix)
 
@@ -147,6 +159,9 @@ def run_cee(monkeypatch):
 
         def multinomial(probs, *args, **kwargs):
             samples.append(probs.clone())
+            if quantile is not None:
+                # Script one categorical outcome per row, independent of batching.
+                return (probs.cumsum(-1) < quantile).sum(-1, keepdim=True)
             return real_multinomial(probs, *args, **kwargs)
 
         monkeypatch.setattr(runtime, "KVCacheModel", Cache)
@@ -161,7 +176,7 @@ def run_cee(monkeypatch):
             gamma1=gamma1,
             gamma2=gamma2,
             max_tokens=budget,
-            temp=1.0,
+            temp=temp,
             top_k=0,
             top_p=0.0,
             use_cuda_graph=False,
@@ -185,7 +200,17 @@ def run_cee(monkeypatch):
                 f"{role}_model",
                 SimpleNamespace(kind=role, device=torch.device("cpu")),
             )
+        if verification is not None:
+            decoder.args.cee_verification = verification
         decoder.small_draft_adapter = decoder.draft_target_adapter = None
+        if ablation is None:
+            # Keep the ordinary ARP path open for the full scripted window.
+            head = SimpleNamespace(
+                device=torch.device("meta"),
+                reset_step=lambda: None,
+                predict=lambda _: False,
+            )
+            decoder.small_draft_adapter = decoder.draft_target_adapter = head
         decoder.rl_adapter = decoder.little_rl_adapter = None
         decoder.tokenizer = SimpleNamespace(
             eos_token_id=-1 if eos is None else eos,
@@ -197,7 +222,7 @@ def run_cee(monkeypatch):
                 decoder,
                 torch.tensor([prompt], dtype=torch.long),
                 transfer_top_k=topk,
-                _ablation="static",
+                _ablation=ablation,
                 _opportunistic_first_stage=opportunistic,
                 use_early_stopping=early_stop,
                 stop_sequences=["STOP"] if early_stop else None,
@@ -212,6 +237,123 @@ def run_cee(monkeypatch):
         )
 
     return run
+
+
+def test_token_match_samples_both_corrections_and_rolls_back_first_mismatch(run_cee):
+    # Quantile .60 yields Little 2 -> Draft 1 -> Target 2, all non-argmax.
+    # Rebuilding Little at transfer k=1 would yield 1 and incorrectly match.
+    # Later rows agree, but neither first mismatch may be skipped.
+    rows = {
+        "little": {1: (0, 0.5, 0.25, 0.25)},
+        "draft": {1: (0.30, 0.32, 0.38, 0)},
+        "target": {1: (0, 0.45, 0.35, 0.20)},
+    }
+    result = run_cee(
+        verification="token_match",
+        prompt=(3, 0),
+        budget=1,
+        gamma2=3,
+        rows=rows,
+        quantile=0.60,
+        topk=1,
+        residual=True,
+    )
+    # Each distinct first row is drawn once; neither correction is resampled.
+    sampled = torch.cat([p.reshape(-1, 4) for p in result.samples])
+    for script in rows.values():
+        assert torch.isclose(sampled, torch.tensor(script[1])).all(-1).sum() == 1
+    assert result.output.tolist() == [[3, 0, 2]]
+    assert result.metrics["little_accepted_tokens"] == 0
+    assert result.metrics["draft_accepted_tokens"] == 0
+    assert all(cache.current_length == 2 for cache in result.caches.values())
+    assert not result.simulator.sent_probabilities
+    # Each link carries two prompt IDs and three candidates; no residuals.
+    assert result.metrics["edge_cloud_data_bytes"] == 52  # 16 + 24 + 12
+    assert result.metrics["edge_end_data_bytes"] == 64  # 16 + 24 + 12 + 12
+
+
+@pytest.mark.parametrize(
+    "budget,eos,committed,end_bytes",
+    [
+        (5, None, [1, 2, 3, 1, 2], 56),
+        (5, 2, [1, 2], 40),
+        (5, 3, [1, 2, 3], 48),
+        (3, None, [1, 2, 3], 48),
+    ],
+)
+def test_token_match_syncs_only_committed_draft_extension(
+    run_cee, budget, eos, committed, end_bytes
+):
+    # Little knows its 1 and Draft's bonus 2. Only the retained part of [3, 1]
+    # costs extra; Target's bonus 2 is already included in the final reply.
+    result = run_cee(
+        verification="token_match",
+        ablation=None,
+        temp=0,
+        budget=budget,
+        eos=eos,
+        rows={"draft": {1: TWO, 2: THREE}, "target": {1: TWO, 2: THREE, 4: TWO}},
+    )
+    assert not result.draws and not result.samples
+    assert result.output.tolist() == [[0, *committed]]
+    assert result.metrics["little_accepted_tokens"] == 1
+    assert result.metrics["draft_accepted_tokens"] == 4
+    assert not result.simulator.sent_probabilities
+    assert result.metrics["edge_cloud_data_bytes"] == 52  # 8 + 4*8 + 12
+    assert result.metrics["edge_end_data_bytes"] == end_bytes  # 8 + 8 + 24 + sync
+
+
+@pytest.mark.parametrize("mode", ["per_transfer", "per_round"])
+def test_token_match_rejects_inner_eos_then_resumes_at_corrected_prefix(run_cee, mode):
+    # R1: Draft corrects 3 to EOS, Target restores 3. R2: [1, 1, 1] becomes
+    # [1, 3] + extension [3, 1]. Target accepts one extension ID, then emits EOS.
+    result = run_cee(
+        verification="token_match",
+        ablation="no_arp",
+        temp=0,
+        prompt=(2, 0),
+        gamma2=3,
+        budget=10,
+        eos=2,
+        mode=mode,
+        rows={
+            "little": {1: THREE},
+            "draft": {1: TWO, 3: THREE, 4: THREE},
+            "target": {1: THREE, 3: THREE, 4: THREE, 5: TWO},
+        },
+    )
+    assert not result.draws and not result.samples
+    assert result.output.tolist() == [[2, 0, 3, 1, 3, 3, 2]]
+    assert result.caches["target"].current_length == 6  # correction not forwarded
+    assert result.metrics["target_forward_times"] == 2
+    assert result.metrics["little_accepted_tokens"] == 1
+    assert result.metrics["draft_accepted_tokens"] == 3
+    assert result.metrics["edge_cloud_data_bytes"] == 96  # 16 + (3+4)*8 + 2*12
+    assert result.metrics["edge_end_data_bytes"] == 120  # 16 + 2*(24+24) + 8
+    assert not result.simulator.sent_probabilities
+    assert not result.simulator._pending_bytes
+
+
+@pytest.mark.parametrize(
+    "gamma1,gamma2,cloud_bytes,end_bytes",
+    [(0, 0, 28, 32), (0, 2, 44, 48), (2, 0, 44, 32)],
+)
+def test_token_match_zero_window_still_verifies_draft_bonus(
+    run_cee, gamma1, gamma2, cloud_bytes, end_bytes
+):
+    result = run_cee(
+        verification="token_match",
+        temp=0,
+        gamma1=gamma1,
+        gamma2=gamma2,
+        eos=3,
+        rows={"draft": {gamma2: TWO}, "target": {gamma2: THREE}},
+    )
+    assert not result.draws and not result.samples
+    assert result.output.tolist() == [[0] + [1] * gamma2 + [3]]
+    assert result.metrics["draft_accepted_tokens"] == gamma2
+    assert result.metrics["edge_cloud_data_bytes"] == cloud_bytes
+    assert result.metrics["edge_end_data_bytes"] == end_bytes
 
 
 @pytest.mark.parametrize("gamma1,gamma2", [(2, 1), (0, 1), (2, 0), (0, 0)])

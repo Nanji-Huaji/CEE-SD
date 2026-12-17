@@ -143,6 +143,8 @@ class KVCacheModel:
         # 放在每次前向里会把 CPU/GPU 流水线打断（图回放后这就是新的瓶颈）。
         # RL 每轮读一次 = 每轮 1 次同步，语义仍是"最后一次前向的熵"。
         self._last_entropy_t: torch.Tensor | None = None
+        # Per-token ARP uses the final real row, not the RL prefill/suffix mean.
+        self.last_token_entropy_t: torch.Tensor | None = None
         self._logits_buffer: torch.Tensor | None = None
         self._current_seq_len: int = 0
 
@@ -189,11 +191,25 @@ class KVCacheModel:
             return None
         return float(self._last_entropy_t.item())
 
+    @staticmethod
+    def _entropy_rows(logits: torch.Tensor) -> torch.Tensor:
+        logp = torch.log_softmax(logits.float(), dim=-1)
+        return -(logp.exp() * logp).sum(dim=-1)
+
     def _compute_entropy_tensor(self, sliced_logits: torch.Tensor) -> torch.Tensor:
         """原始 logits（温度 1）下的平均熵，保持为 GPU 张量（不同步）。"""
-        _lg = sliced_logits.float()
-        _lp = torch.log_softmax(_lg, dim=-1)
-        return -(_lp.exp() * _lp).sum(dim=-1).mean()
+        # 长 prompt 的全词表 FP32 临时张量会挤占 KV 和图缓存的显存。
+        # 只按时间维分块，保持词表维完整，拼回每行熵再求均值。
+        block = 64
+        if sliced_logits.size(1) <= block:
+            rows = self._entropy_rows(sliced_logits)
+        else:
+            rows = torch.cat(
+                [self._entropy_rows(x) for x in sliced_logits.split(block, dim=1)],
+                dim=1,
+            )
+        self.last_token_entropy_t = rows[0, -1]
+        return rows.mean()
 
     @property
     def _prob_history(self) -> torch.Tensor | None:
@@ -332,7 +348,7 @@ class KVCacheModel:
     def _prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
         """
         input: (batch_size, seq_len)
-        output: (batch_size, vocab_size) - probabilities for the next token after the entire input sequence
+        output: (batch_size, vocab_size) - next-token probabilities after prefill
         """
         self._validate_input_ids(input_ids)
         if self._use_cuda_graph:
@@ -534,6 +550,9 @@ class KVCacheModel:
                 ent_rows = runner.last_entropy_rows
                 if ent_rows is not None:
                     self._last_entropy_t = ent_rows[:, :new_len].mean()
+                    self.last_token_entropy_t = ent_rows[0, new_len - 1]
+                else:
+                    self.last_token_entropy_t = None
                 self._current_seq_len = end_pos
                 return self.prob_history[:, end_pos - 1, :]
         else:
@@ -914,11 +933,13 @@ class KVCacheModel:
         self._past_key_values = None
         self.hidden_states = None
         self._last_entropy_t = None
+        self.last_token_entropy_t = None
         if self._graph_runner is not None:
             self._graph_runner.begin_new_sequence()
 
     @torch.no_grad()
     def rollback(self, end_pos: int):
+        self.last_token_entropy_t = None
         if self._past_key_values is None:
             return
 

@@ -451,8 +451,11 @@ class AdaptiveTriDecodingTests(unittest.TestCase):
              "target_cache_len": 8, "draft_cache_len": 7, "actual_gamma1": 1},
         ])
         self.assertEqual(calib, [
-            {"arp": 1.0, "tok": 1, "pd": 0.5, "pt": 0.25,
-             "ratio": 0.5, "gmatch": 0},
+            # Draft extension follows two forwarded tokens; compare row 2, not row 0.
+            {"arp": 1.0, "tok": 1, "pd": 0.125, "pt": 0.125,
+             "ratio": 1.0, "gmatch": 0, "stage": "draft", "position": 0,
+             "candidate_offset": 2, "candidate_position": 2, "reached": True,
+             "accepted": 1, "wire_label": 1.0},
         ] * 2)
         self.assertEqual(len(topk), 2)
         for row in topk:
@@ -509,10 +512,17 @@ class AdaptiveTriDecodingTests(unittest.TestCase):
                 {
                     "arp": 1.0,
                     "tok": 1,
-                    "pd": 0.5,
-                    "pt": 0.25,
-                    "ratio": 0.5,
+                    "pd": 0.125,
+                    "pt": 0.125,
+                    "ratio": 1.0,
                     "gmatch": 0,
+                    "stage": "draft",
+                    "position": 0,
+                    "candidate_offset": 2,
+                    "candidate_position": 2,
+                    "reached": True,
+                    "accepted": 1,
+                    "wire_label": 1.0,
                 }
             ]
             * 2,

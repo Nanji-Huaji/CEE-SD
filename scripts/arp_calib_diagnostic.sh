@@ -59,7 +59,7 @@ def reliability(rows, key):
 
 for tag, key in (("t0", "gmatch"), ("t07", "ratio")):
     p = f"exp_logs/arpcalib_{tag}.jsonl"
-    rows = load(p)
+    rows = [r for r in load(p) if r.get("reached", True)]
     if not rows: print(f"{tag}: 无数据"); continue
     bins = reliability(rows, key)
     print(f"\n=== {tag} (真值={key}, n={len(rows)}) ===")

@@ -15,7 +15,8 @@ from src.protocols import (
     apply_protocol,
     emit_effective_report,
 )
-from src.mode_features import MODE_FEATURES
+from src.comm_accounting import CommConfig
+from src.mode_features import CEE_TOKEN_MATCH_MODES, ID_VERIFIERS, MODE_FEATURES, validate_token_match
 from src.model_zoo import get_vocab_size, model_zoo  # noqa: F401 D3 拆分后再导出
 from src.sampling import (  # noqa: F401 D3 拆分后再导出
     max_fn,
@@ -550,6 +551,16 @@ def parse_arguments(argv: list[str] | None = None):
         ),
     )
     g_method.add_argument(
+        "--cee_verification",
+        choices=("rejection", *ID_VERIFIERS),
+        default="rejection",
+        help=(
+            "CEE-SD：rejection 沿用概率验收。两种 ID 匹配在 temp=0 取 argmax；"
+            "正温度下 token_match 独立采样，shared_match 按输出位置共用随机数。"
+            "ID 模式三级均用 top_k/top_p，不用 transfer_top_k。"
+        ),
+    )
+    g_method.add_argument(
         "--specedge_lookahead",
         type=int,
         default=None,
@@ -924,6 +935,22 @@ def parse_arguments(argv: list[str] | None = None):
         ),
     )
     g_method.add_argument(
+        "--arp_predictor",
+        default="head",
+        metavar="head|delayed|legacy|FILE",
+        help="ARP early stop: strict head (default), one-step delayed aligned head, "
+             "historical alias initialization for replay only, or a fitted greedy "
+             "or sampling JSON. Existing policies keep the head observation.",
+    )
+    g_rl.add_argument(
+        "--rl_arp_summary",
+        action="store_true",
+        help="Train/use a separate agent with calibrated block statistics and "
+             "verification history. Requires --arp_predictor FILE; incompatible "
+             "with legacy policy checkpoints. A sampling JSON also enables "
+             "temperature and filtered entropy features with threshold-only actions.",
+    )
+    g_method.add_argument(
         "--arp_stop_mode",
         type=str,
         choices=["cumulative", "per_token"],
@@ -1261,6 +1288,14 @@ def parse_arguments(argv: list[str] | None = None):
                 f"{args.eval_mode!r} 的上行载荷不参与位宽压缩，"
                 f"如需全宽传输请使用默认值 16"
             )
+
+    if args.cee_verification in ID_VERIFIERS:
+        if args.eval_mode not in CEE_TOKEN_MATCH_MODES:
+            parser.error(f"--cee_verification {args.cee_verification} 仅支持常规 CEE-SD 和静态/无 ARP 消融")
+        try:
+            validate_token_match(args, CommConfig.from_args(args))
+        except ValueError as exc:
+            parser.error(str(exc))
 
     # SpecEdge 预起草长度：None=gamma，0=关闭；负数没有语义，直接拒绝。
     _specedge_lookahead = getattr(args, "specedge_lookahead", None)

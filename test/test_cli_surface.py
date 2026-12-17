@@ -1,6 +1,6 @@
 """CLI 参数面冻结：只允许有意识地增删。
 
-EXPECTED 冻结 src/utils.py 的 add_argument 字面量（116 个选项字符串 / 113 个参数，
+EXPECTED 冻结 src/utils.py 的 add_argument 字面量（119 个选项字符串 / 116 个参数，
 含 HumanEval 仅生成开关；RL/curriculum 默认不出现在 --help）。任何新增或删除都会让 test_surface_is_frozen 红；
 更新 EXPECTED 必须与参数改动放在同一个提交里，并在提交信息写明原因。
 
@@ -20,8 +20,10 @@ import pytest
 
 EXPECTED = (
     '--acc_head_path',
+    '--arp_predictor',
     '--arp_stop_mode',
     '--batch_delay',
+    '--cee_verification',
     '--charge_residual_payload',
     '--cloud_end_bandwidth',
     '--comm_accounting',
@@ -78,6 +80,7 @@ EXPECTED = (
     '--protocol',
     '--random_sample',
     '--rl_action_space',
+    '--rl_arp_summary',
     '--rl_batch_size',
     '--rl_buffer_size',
     '--rl_byte_price',

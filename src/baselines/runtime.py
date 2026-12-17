@@ -5,10 +5,14 @@ available so its heads land on the correct devices. Graph caches live on the
 run that captured them; eager caches are fresh for each sample.
 """
 
+import json
 import os
 from typing import Optional, Tuple
 
 from ..adapter import DecodingAdapter
+from ..arp_predictor import GreedyPredictor
+from ..sampling_arp import FORMAT as SAMPLING_FORMAT, SamplingPredictor
+from ..mode_features import ID_VERIFIERS
 from ..baselines_helpers import (
     _rl_train_paths,
     load_acceptance_prediction_head,
@@ -81,6 +85,61 @@ def _configure_ntt_trace(args):
         )
 
 
+def _validate_arp_options(args) -> dict | None:
+    mode = getattr(args, "arp_predictor", "head")
+    summary = getattr(args, "rl_arp_summary", False)
+    trace = os.environ.get("ARP_FIT_TRACE")
+    if (
+        getattr(args, "cee_verification", "rejection") in ID_VERIFIERS
+        and getattr(args, "use_rl_adapter", False)
+        and not getattr(args, "disable_rl_update", False)
+        and not getattr(args, "rl_output_dir", None)
+    ):
+        raise ValueError(
+            "Use --disable_rl_update or a dedicated --rl_output_dir for ID-only verification "
+            "to avoid overwriting rejection policies"
+        )
+    if mode == "head" and not (trace or summary):
+        return
+    # Some other modes load the heads but do not call adaptive stopping.
+    cee = args.eval_mode in {"adaptive_tridecoding", "cee_sd", "cee_sd_opportunistic"}
+    if not cee and args.eval_mode != "adaptive_decoding":
+        raise ValueError(f"{args.eval_mode} does not use adaptive ARP stopping")
+    if trace and not cee:
+        raise ValueError("ARP_FIT_TRACE requires a two-stage CEE run")
+    fitted = mode not in {"head", "delayed", "legacy"}
+    config = None
+    if fitted:
+        with open(mode, encoding="utf-8") as stream:
+            config = json.load(stream)
+        if not isinstance(config, dict):
+            raise ValueError("Expected an ARP configuration object")
+    if config is not None and config.get("format") == SAMPLING_FORMAT:
+        if (trace or args.eval_mode not in {"cee_sd", "adaptive_tridecoding"}
+                or getattr(args, "cee_verification", None) != config.get("verification")
+                or config.get("verification") not in ID_VERIFIERS):
+            raise ValueError("Sampling ARP requires the matching ID-only CEE protocol, without ARP_FIT_TRACE")
+        for stage in ("little", "draft"):
+            SamplingPredictor.for_stage(config, args, stage)
+    elif (fitted or trace) and args.temp != 0:
+        raise ValueError("Greedy fitted ARP and ARP_FIT_TRACE require --temp 0")
+    use_rl = getattr(args, "use_rl_adapter", False)
+    if summary and not (fitted and use_rl and args.eval_mode != "cee_sd_opportunistic"):
+        raise ValueError(
+            "--rl_arp_summary requires --use_rl_adapter --arp_predictor FILE "
+            "in adaptive_decoding, adaptive_tridecoding or cee_sd"
+        )
+    if use_rl and not getattr(args, "disable_rl_update", False):
+        if trace:
+            raise ValueError("ARP_FIT_TRACE with RL requires --disable_rl_update")
+        if not getattr(args, "rl_output_dir", None):
+            raise ValueError(
+                "Set --disable_rl_update or choose a dedicated --rl_output_dir "
+                "to avoid overwriting the production policy during ARP experiments"
+            )
+    return config
+
+
 def _build_rl_adapters(args) -> tuple:
     """按 args 构造 main/little 两个 RL 策略适配器并返回（不落任何 decoder 状态）。
 
@@ -88,6 +147,10 @@ def _build_rl_adapters(args) -> tuple:
     与历史行为逐字一致；``Baselines.__init__`` 负责把返回值挂到
     ``self.rl_adapter`` / ``self.little_rl_adapter``。
     """
+    config = _validate_arp_options(args)
+    args.rl_temperature_state = bool(
+        getattr(args, "rl_arp_summary", False) and config and config.get("format") == SAMPLING_FORMAT
+    )
     # D2：模式能力查询单点化（原两处硬编码集合移入 mode_features）
     eval_mode = getattr(args, "eval_mode", "")
     _spec = MODE_FEATURES.get(eval_mode)
@@ -103,8 +166,13 @@ def _build_rl_adapters(args) -> tuple:
         init_seed = getattr(args, "rl_init_seed", None)
         init_strategy = getattr(args, "rl_init_strategy", "resume")
         rl_output_dir = getattr(args, "rl_output_dir", None)
-        legacy_load_paths = eval_mode != "cee_sd_opportunistic"
+        legacy_load_paths = eval_mode != "cee_sd_opportunistic" and not getattr(
+            args, "rl_arp_summary", False
+        )
         opportunistic = eval_mode == "cee_sd_opportunistic"
+        # ID-only agents have no transfer decision. [1] is a singleton grid,
+        # preserving the DDQN indexing scheme without extra output actions.
+        threshold_only = args.rl_temperature_state or getattr(args, "rl_threshold_only", False)
         little_prefers_latest = opportunistic and not getattr(
             args, "disable_rl_update", False
         )
@@ -185,6 +253,7 @@ def _build_rl_adapters(args) -> tuple:
                 if legacy_load_paths
                 else [],
                 threshold_candidates=_main_thr_grid,
+                k_candidates=[1] if threshold_only else None,
                 init_seed=init_seed,
                 init_strategy=init_strategy,
                 frozen=opportunistic,
@@ -244,7 +313,7 @@ def _build_rl_adapters(args) -> tuple:
                 else [],
                 threshold_candidates=little_spec.threshold_candidates,
                 k_candidates=[1]
-                if eval_mode == "cee_sd_opportunistic"
+                if opportunistic or threshold_only
                 else little_spec.topk_candidates,
                 init_seed=None if init_seed is None else init_seed + 1,
                 init_strategy=init_strategy,
@@ -282,14 +351,15 @@ def _acquire_three_layer_caches(
     draft_top_k: int,
     *,
     cache_kwargs: Optional[dict] = None,
+    target_sampling: tuple[int, float] = (0, 0),
 ) -> dict[str, KVCacheModel]:
     """little/draft/target 三层缓存的统一入口（B19）。
 
     三个模型每轮都做多 token 验证前向（little 验证 draft、draft 验证 little
     的接受段、target 验证 draft —— 这是调度开销的主体），所以**三个都开图**；
     图开启时经 acquire_graph_caches 跨样本复用（StaticCache 原地 reset ⇒ 图
-    不重捕获）。little/draft 用 draft_top_k 压缩、target 不压缩，与各方法
-    历史取值一致。cache_kwargs 只设置构造参数，不开启图模式或跨样本复用。
+    不重捕获）。默认 target 不过滤；CEE 的两种 ID 验收则显式传入与
+    target_only 一致的采样参数。cache_kwargs 不开启图模式或跨样本复用。
 
     ``self`` 是缓存复用的存储点（即 decoder 本身）：图缓存挂在它的属性上，
     才能在同一 decoder 的样本之间复用。
@@ -319,8 +389,8 @@ def _acquire_three_layer_caches(
             "target": lambda: _build_cache(
                 self.target_model,
                 temperature=self.args.temp,
-                top_k=0,
-                top_p=0,
+                top_k=target_sampling[0],
+                top_p=target_sampling[1],
                 vocab_size=self.vocab_size,
                 **builder_kw,
             ),
@@ -337,7 +407,7 @@ def _acquire_three_layer_caches(
             for role, model, top_k, top_p in (
                 ("little", self.little_model, draft_top_k, self.args.top_p),
                 ("draft", self.draft_model, draft_top_k, self.args.top_p),
-                ("target", self.target_model, 0, 0),
+                ("target", self.target_model, *target_sampling),
             )
         } if graph_kw else None,
     )
@@ -426,7 +496,10 @@ def _load_acc_head(args, key: str, path, device_model):
     _info = describe_dir(path)
     record_checkpoint(args, key, _info)
     print(summary_line(key, _info))
-    head = load_acceptance_prediction_head(path)
+    if getattr(args, "arp_predictor", "head") == "legacy":
+        head = load_acceptance_prediction_head(path, legacy_aliases=True)
+    else:
+        head = load_acceptance_prediction_head(path)
     head.eval()
     if device_model is not None:
         head.to(device_model.device)
@@ -448,6 +521,32 @@ def _build_acc_head_resources(
     """
     _spec = MODE_FEATURES.get(args.eval_mode)
     _acc = _spec.acc_head if _spec else "none"
+    mode = getattr(args, "arp_predictor", "head")
+    summary = getattr(args, "rl_arp_summary", False)
+    fitted = mode not in {"head", "delayed", "legacy"}
+    config = _validate_arp_options(args)
+    if fitted:
+        record_checkpoint(args, "arp_predictor", describe_path(mode))
+    if _acc != "none":
+        print(f"[ARP] predictor={mode}, rl_arp_summary={summary}")
+
+    def build(head, threshold, stage):
+        options = {}
+        if fitted:
+            assert config is not None
+            cls = SamplingPredictor if config.get("format") == SAMPLING_FORMAT else GreedyPredictor
+            options["predictor"] = cls.for_stage(config, args, stage)
+        elif mode == "delayed":
+            options["delayed"] = True
+        if (fitted or mode == "delayed") and not summary:
+            options["keep_head_feature"] = getattr(args, "use_rl_adapter", False)
+        return DecodingAdapter(
+            head,
+            threshold,
+            stop_mode=getattr(args, "arp_stop_mode", "cumulative"),
+            **options,
+        )
+
     if _acc == "draft_target":
         draft_target_threshold: float | int = args.draft_target_threshold
         acc_head_path = args.acc_head_path
@@ -455,11 +554,7 @@ def _build_acc_head_resources(
         return {
             "acc_head_path": acc_head_path,
             "acc_head": acc_head,
-            "adapter": DecodingAdapter(
-                acc_head,
-                draft_target_threshold,
-                stop_mode=getattr(args, "arp_stop_mode", "cumulative"),
-            ),
+            "adapter": build(acc_head, draft_target_threshold, "draft"),
         }
     if _acc == "both":
         small_draft_threshold: float | int = args.small_draft_threshold
@@ -477,15 +572,11 @@ def _build_acc_head_resources(
             "small_draft_acc_head": small_draft_acc_head,
             "draft_target_acc_head_path": draft_target_acc_head_path,
             "draft_target_acc_head": draft_target_acc_head,
-            "small_draft_adapter": DecodingAdapter(
-                small_draft_acc_head,
-                small_draft_threshold,
-                stop_mode=getattr(args, "arp_stop_mode", "cumulative"),
+            "small_draft_adapter": build(
+                small_draft_acc_head, small_draft_threshold, "little"
             ),
-            "draft_target_adapter": DecodingAdapter(
-                draft_target_acc_head,
-                draft_target_threshold,
-                stop_mode=getattr(args, "arp_stop_mode", "cumulative"),
+            "draft_target_adapter": build(
+                draft_target_acc_head, draft_target_threshold, "draft"
             ),
         }
     return {}

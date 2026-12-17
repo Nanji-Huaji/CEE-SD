@@ -24,7 +24,33 @@
   tridecoding）接线；其余模式显式拒绝 bits<16 而非静默忽略
 """
 
+import math
 from dataclasses import dataclass
+
+
+ID_VERIFIERS = ("token_match", "shared_match")
+CEE_TOKEN_MATCH_MODES = frozenset(
+    {"cee_sd", "adaptive_tridecoding", "tridecoding", "cee_sd_no_arp"}
+)
+
+
+def validate_token_match(args, accounting) -> None:
+    """Shared checks for CLI and programmatic CEE-SD calls."""
+    mode = getattr(args, "cee_verification", "token_match")
+    if (
+        accounting.force_full_vocab_transfer
+        or accounting.prob_payload_bits < 16
+        or accounting.transfer_top_k_cap
+        or (getattr(args, "rl_force_topk", None) or 0) > 0
+    ):
+        raise ValueError(f"{mode} 不传概率，不能指定全词表、概率量化或传输 k 的上限/强制值")
+    if (
+        not math.isfinite(args.temp)
+        or args.temp < 0
+        or args.top_k < 0
+        or not 0 <= args.top_p <= 1
+    ):
+        raise ValueError(f"{mode} 要求有限的 temp >= 0、top_k >= 0、0 <= top_p <= 1")
 
 
 @dataclass(frozen=True)

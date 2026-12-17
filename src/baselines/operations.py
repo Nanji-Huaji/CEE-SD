@@ -8,7 +8,7 @@ from typing import Optional
 
 import torch
 
-from ..adapter import DecodingAdapter
+from ..adapter import DecodingAdapter, predict_from_cache
 from ..baselines_helpers import _quantize_probs_logspace
 from ..communication import PROB_QUANT_PASS_THROUGH_BITS
 from ..model_gpu import KVCacheModel
@@ -97,9 +97,7 @@ class SharedOperations:
 
             if adapter is None:
                 continue
-            hidden_states = cache.hidden_states
-            assert hidden_states is not None
-            if adapter.predict(hidden_states):
+            if predict_from_cache(adapter, cache):
                 break
 
         rebuilt_draft_probs = None

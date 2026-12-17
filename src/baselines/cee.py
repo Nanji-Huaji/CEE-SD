@@ -6,6 +6,7 @@ do not carry a second implementation. CEE-DSD/DSSD/CUHLM compositions remain in
 ``core`` until their own batch.
 """
 
+import hashlib
 import json
 import os
 import time
@@ -13,6 +14,8 @@ from typing import List, Optional, Tuple, cast
 
 import torch
 
+from ..adapter import policy_probabilities, predict_from_cache
+from ..arp_predictor import model_pair
 from ..baselines_helpers import (
     _add_per_model_wall_time,
     _finalize_comm_metrics,
@@ -27,15 +30,18 @@ from ..decoding_ops import (
     sample_accept_token,
     sample_reject_token,
 )
+from ..decoding_rng import DecodingRng
 from ..decoding_types import RollbackPlan as _CeeRollbackPlan
 from ..graph_decode import graph_mode_cache_kwargs as _graph_mode_cache_kwargs
 from ..metrics import INT_SIZE, DecodingMetrics, get_empty_metrics
+from ..mode_features import ID_VERIFIERS, validate_token_match
 from ..model_gpu import KVCacheModel
 from ..proposal_utils import (
     apply_transfer_top_k_cap,
     proposal_top_k,
 )
 from ..register import Register
+from ..shared_match import SharedRace
 from ..utils import state_entropy
 from ._cee_state import (
     CeeDecodeStats as _CeeDecodeStats,
@@ -48,6 +54,138 @@ from ._cee_state import (
 )
 from .operations import _uplink_prob_payload
 from .simulators import _make_comm_simulator
+
+
+class _TokenMatch:
+    """One request's ID-only sampler, shared across both CEE stages.
+
+    Cache rows already include temperature and filtering. Independent draws
+    advance private streams; shared draws are indexed by absolute position.
+    """
+
+    def __init__(self, temperature: float, *, shared: bool, prompt_length: int):
+        self.race = SharedRace(prompt_length) if shared and temperature > 0 else None
+        self.rng = DecodingRng() if temperature > 0 and not shared else None
+        self.seed_bytes = 8 if self.race is not None else 0
+
+    def draw(self, rows: torch.Tensor, position: int) -> torch.Tensor:
+        if self.race is not None:
+            return self.race.sample(rows, position)
+        if self.rng is None:
+            return rows.argmax(dim=-1, keepdim=True)
+        return self.rng.sample(rows)
+
+    def verify(
+        self, candidates: torch.Tensor, rows: torch.Tensor, position: int
+    ) -> tuple[int, torch.Tensor]:
+        # Row i conditions on candidates[:i]. Only rows through the first
+        # mismatch (or the bonus) have the actual committed context. Keep the
+        # verifier's draw at that position; resampling it would bias the law.
+        chosen = self.draw(rows[0], position).T
+        matches = chosen[:, :-1] == candidates.to(chosen.device)
+        accepted = int(matches.to(torch.int8).cummin(dim=1).values.sum().item())
+        return accepted, chosen[:, accepted : accepted + 1].clone()
+
+
+def _send_probability_proposal(proposal, comm, link, bits):
+    """Send only the selected scalars, keep the same wire law for rejection."""
+    wire, wire_bits = _uplink_prob_payload(proposal.probabilities, bits)
+    wire = cast(torch.Tensor, wire)
+    tokens = proposal.tokens[:, proposal.prefix_len :]
+    selected = wire.gather(2, tokens.unsqueeze(-1)).squeeze(-1)
+    if proposal.count:
+        comm.transfer(tokens, selected, link, prob_bits=wire_bits)
+    return wire, selected
+
+
+def _arp_calibration_rows(draft, target_cache, selected_wire, offset, adapter):
+    """Snapshot only the main extension's selected probabilities before rollback."""
+    scores = getattr(adapter, "step_acc_probs", None)
+    if not scores or not draft.count:
+        return []
+    # A delayed head scores 0..count-2. Never shift scores to fill that last hole.
+    count = len(scores)
+    if count != draft.count - int(getattr(adapter, "delayed", False)):
+        raise ValueError("ARP_CALIB_TRACE score count does not match draft window")
+    # Draft's prefix includes every carried inner token and its correction/bonus.
+    # The target row *before* each new token predicts it; q is the actual payload
+    # (after top-k rebuilding and any wire quantization), not draft.prob_history.
+    start = draft.prefix_len - 1
+    target = target_cache.prob_history[
+        0, start : start + count, : draft.probabilities.shape[-1]
+    ]
+    tokens = draft.tokens[0, draft.prefix_len : draft.prefix_len + count].to(
+        target.device
+    )
+    pd = selected_wire[0, offset : offset + count]
+    pt = target.gather(1, tokens[:, None]).squeeze(1).to(pd.device)
+    ratios = (pt / pd).clamp_max(1)
+    matches = target.argmax(-1) == tokens
+    return [
+        {
+            "arp": float(score),
+            "tok": tok,
+            "pd": q,
+            "pt": p,
+            "ratio": ratio,
+            "wire_label": ratio,
+            "gmatch": int(match),
+        }
+        for score, tok, q, p, ratio, match in zip(
+            scores,
+            tokens.tolist(),
+            pd.tolist(),
+            pt.tolist(),
+            ratios.tolist(),
+            matches.tolist(),
+            strict=True,
+        )
+    ]
+
+
+def _sampling_state(policy, adapter):
+    if not getattr(policy, "temperature_state", False):
+        return {}
+    # The most recent proposal row, not prefill or verification rows. A
+    # disabled extension has no distribution and contributes zero entropy.
+    return {"sampling_entropy": adapter.step_samples[-1][2] if adapter.step_samples else 0.0}
+
+
+def _arp_fit_rows(adapter, count, prompt_id):
+    """Never pair a partial feature history with a different proposal window."""
+    features = getattr(adapter, "step_features", ())
+    scores = getattr(adapter, "step_acc_probs", ())
+    if count and getattr(adapter, "delayed", False):
+        scores = [*scores, None]  # No subsequent forward to score the final token.
+    if len(features) != count or len(scores) != count:
+        raise ValueError("ARP_FIT_TRACE histories do not match proposal length")
+    return [
+        {"prompt_id": prompt_id, "margin": margin, "entropy": entropy, "arp": score}
+        for (margin, entropy), score in zip(features, scores, strict=True)
+    ]
+
+
+def _append_arp_trace(
+    path, rows, stage, offset, result: _CeeVerification, *, pair=None
+):
+    """Only the accepted prefix and first rejection have an observed label."""
+    if not rows:
+        return
+    for position, row in enumerate(rows):
+        candidate = offset + position
+        if pair:
+            row.update(proposer=pair[0], verifier=pair[1], temperature=0)
+        reached = not result.skipped and candidate <= result.accepted_count
+        row.update(
+            stage=stage,
+            position=position,
+            candidate_offset=offset,
+            candidate_position=candidate,
+            reached=reached,
+            accepted=int(candidate < result.accepted_count) if reached else None,
+        )
+    with open(path, "a", encoding="utf-8") as stream:
+        stream.write("\n".join(json.dumps(row, allow_nan=False) for row in rows) + "\n")
 
 
 class CeeSdMixin:
@@ -148,13 +286,15 @@ class CeeSdMixin:
         stop_sequences: Optional[List[str]] = None,
         _opportunistic_first_stage: bool = False,
         _ablation: str | None = None,
+        _round_credit=None,
+        _proposal_observer=None,
         **kwargs,
     ) -> Tuple[torch.Tensor, DecodingMetrics]:
         """Little→draft correction followed by draft→target verification.
 
-        Only target-verified tokens are committed. Sampling rows are captured
-        before policy changes; lossy uplinks explicitly verify against their
-        dequantized wire approximation, not an untransmitted exact distribution.
+        Only target-verified tokens are committed. The default rejection protocol
+        captures proposal rows before policy changes; lossy uplinks verify against
+        the dequantized approximation. ID-only verification needs no proposal rows.
         """
         if prefix.dtype != torch.long:
             prefix = prefix.long()
@@ -169,8 +309,45 @@ class CeeSdMixin:
             )
         static = _ablation == "static"
         no_arp = _ablation == "no_arp"
+        # A temperature policy controls only the NEXT threshold. The generic
+        # same-round reward below would credit unused terminal actions as well.
+        if (getattr(self.args, "rl_temperature_state", False)
+                and not getattr(self.args, "disable_rl_update", False)
+                and _round_credit is None):
+            raise ValueError(
+                "Train temperature policies with tools/cee_temperature.py train "
+                "(committed round credit), or use --disable_rl_update for evaluation"
+            )
+        # Read once per request. Ablations never populate the adapters' histories.
+        calib_path = os.getenv("ARP_CALIB_TRACE") if _ablation is None else None
+        fit_path = os.getenv("ARP_FIT_TRACE") if _ablation is None else None
+        if fit_path:
+            if self.args.temp != 0:
+                raise ValueError("ARP_FIT_TRACE requires greedy decoding (temp=0)")
+            if calib_path and os.path.realpath(fit_path) == os.path.realpath(
+                calib_path
+            ):
+                raise ValueError(
+                    "ARP_FIT_TRACE and ARP_CALIB_TRACE need separate files"
+                )
+            prompt_ids = prefix[0].cpu().numpy().astype("<i8", copy=False)
+            prompt_id = hashlib.sha256(prompt_ids.tobytes()).hexdigest()
+            little_pair = model_pair(self.args, "little")
+            draft_pair = model_pair(self.args, "draft")
         # These are real consumers: protocol introspection visits this method.
         accounting = self.comm_config
+        verification = getattr(self.args, "cee_verification", "rejection")
+        matcher = None
+        if verification in ID_VERIFIERS:
+            if _opportunistic_first_stage or calib_path:
+                raise ValueError(f"{verification} does not support CUHLM or ARP_CALIB_TRACE")
+            validate_token_match(self.args, accounting)
+            matcher = _TokenMatch(
+                self.args.temp, shared=verification == "shared_match", prompt_length=prefix.shape[1]
+            )
+            transfer_top_k = None
+        elif verification != "rejection":
+            raise ValueError(f"Unknown CEE verification: {verification}")
         if accounting.force_full_vocab_transfer:
             transfer_top_k = int(getattr(self, "vocab_size", 0) or 32000)
         charge_residual = accounting.charge_residual_payload
@@ -198,6 +375,7 @@ class CeeSdMixin:
             graph_kw,
             draft_top_k,
             cache_kwargs=cache_kwargs,
+            target_sampling=(self.args.top_k, self.args.top_p) if matcher else (0, 0),
         )
         little_cache, draft_cache, target_cache = (
             caches["little"],
@@ -242,11 +420,39 @@ class CeeSdMixin:
                 use_stochastic=use_stochastic_comm,
                 stochastic_ntt=self.comm_env.stochastic_ntt,
             )
+        use_summary = (
+            getattr(self.args, "rl_arp_summary", False) and not static and not no_arp
+        )
+        if _round_credit is not None and (
+            not use_summary
+            or _opportunistic_first_stage
+            or getattr(self.args, "disable_rl_update", False)
+            or getattr(self.args, "rl_team_reward", False)
+        ):
+            raise ValueError(
+                "Round credit requires standard two-policy summary training"
+            )
+        if _proposal_observer is not None and (
+            not matcher or static or no_arp or fit_path or self.rl_adapter is not None
+        ):
+            raise ValueError("Sampling traces require ID verification with ARP and no RL")
+        if use_summary:
+            self.little_rl_adapter.acceptance_ema = self.rl_adapter.acceptance_ema = 0.5
+            if getattr(self.args, "rl_temperature_state", False):
+                # Match mixed training even when a generic evaluator reuses
+                # the decoder. The final threshold of the last request is inert.
+                self.little_rl_adapter.reset_state_history()
+                self.rl_adapter.reset_state_history()
+                self.small_draft_adapter.threshold = self.args.small_draft_threshold
+                self.draft_target_adapter.threshold = self.args.draft_target_threshold
         stats = _CeeDecodeStats()
         start_event = torch.cuda.Event(enable_timing=True)
         end_event = torch.cuda.Event(enable_timing=True)
         start_event.record(stream=torch.cuda.current_stream())
-        comm.transfer(prefix, None, "edge_end")
+        if matcher and matcher.seed_bytes:
+            comm.simulate_transfer(prefix.nbytes + matcher.seed_bytes, "edge_end")
+        else:
+            comm.transfer(prefix, None, "edge_end")
         round_index = 0
         while prefix.shape[1] < max_tokens:
             round_index += 1
@@ -268,6 +474,7 @@ class CeeSdMixin:
                 1 if _opportunistic_first_stage else gamma2,
                 proposal_k,
                 adapter,
+                matcher=matcher,
             )
             stats.little_computation_time += little.computation_time
             stats.little_forward_times += little.count
@@ -295,13 +502,33 @@ class CeeSdMixin:
                 prob_payload_bits=prob_payload_bits,
                 charge_residual=charge_residual,
                 proposal_top_k=proposal_k,
+                matcher=matcher,
             )
+            if fit_path:
+                _append_arp_trace(
+                    fit_path,
+                    _arp_fit_rows(adapter, little.count, prompt_id),
+                    "little",
+                    0,
+                    first,
+                    pair=little_pair,
+                )
+            if _proposal_observer is not None:
+                _proposal_observer("little", adapter, little.count, 0, first)
             stats.draft_computation_time += draft_verify_time
             stats.draft_forward_times += int(not first.skipped)
             stats.little_accepted_tokens += first.accepted_count
-            # Reward observes verification and residual payload, before the
-            # first-stage correction response, exactly at the policy cutpoint.
-            if self.little_rl_adapter is not None and not static:
+            if use_summary and not first.skipped:
+                self.little_rl_adapter.observe_acceptance(
+                    first.accepted_count, little.count
+                )
+            # Keep the historical pre-reply cutpoint unless the experiment
+            # explicitly takes ownership of both agents' completed round.
+            if (
+                self.little_rl_adapter is not None
+                and not static
+                and _round_credit is None
+            ):
                 reward = self.little_rl_adapter.compute_reward(
                     accepted=first.accepted_count,
                     generated=little.count,
@@ -319,7 +546,7 @@ class CeeSdMixin:
                     self.little_rl_adapter.step(reward)
             if not first.skipped:
                 rejection_bytes = 0.0
-                if not first.all_accepted:
+                if not matcher and not first.all_accepted:
                     rejection_bytes = 6.0 + self._adaptive_rejection_prob_bytes(
                         prob_data=first.wire_probabilities[:, first.accepted_count, :],
                         transfer_top_k=transfer_top_k,
@@ -361,12 +588,20 @@ class CeeSdMixin:
                 gamma1,
                 proposal_k,
                 adapter,
+                matcher=matcher,
             )
             stats.draft_computation_time += draft.computation_time
             proposal = self._cee_target_proposal(first, draft, prefix_len)
-            comm.transfer(
-                prefix if round_index == 1 else forwarded_tokens, None, "edge_cloud"
-            )
+            if matcher:
+                # The cloud owns the committed prefix after the first round.
+                # Carried IDs are already included in the outer candidates.
+                uplink = proposal.tokens[:, 0 if round_index == 1 else prefix_len :]
+                seed_bytes = matcher.seed_bytes if round_index == 1 else 0
+                comm.simulate_transfer(uplink.nbytes + seed_bytes, "edge_cloud", draft_len=proposal.count)
+            else:
+                comm.transfer(
+                    prefix if round_index == 1 else forwarded_tokens, None, "edge_cloud"
+                )
             stats.queuing_time += batch_delay
             target_start = time.time()
             target_cache.forward_context(
@@ -384,20 +619,19 @@ class CeeSdMixin:
                     topk_cap=topk_cap,
                     no_arp=no_arp,
                 )
+                if matcher:
+                    # Existing policies still control thresholds / next depth, never k.
+                    transfer_top_k = None
                 stats.dra_overhead_time += time.time() - selection_start
             stats.draft_forward_times += draft.count
             stats.target_forward_times += 1
             stats.draft_generated_tokens += proposal.count
             # Even gamma1=0 has the first stage's candidate window to verify.
-            wire_probs, wire_bits = _uplink_prob_payload(
-                proposal.probabilities, prob_payload_bits
-            )
-            wire_probs = cast(torch.Tensor, wire_probs)
-            tokens = proposal.tokens[:, proposal.prefix_len :]
-            selected_wire = torch.gather(wire_probs, 2, tokens.unsqueeze(-1)).squeeze(
-                -1
-            )
-            comm.transfer(tokens, selected_wire, "edge_cloud", prob_bits=wire_bits)
+            wire_probs = None
+            if not matcher:
+                wire_probs, selected_wire = _send_probability_proposal(
+                    proposal, comm, "edge_cloud", prob_payload_bits
+                )
             self._trace_adaptive_cache_preverify(
                 x=proposal.tokens,
                 prefix_len=prefix_len,
@@ -405,16 +639,41 @@ class CeeSdMixin:
                 target_model_cache=target_cache,
                 actual_gamma1=draft.count,
             )
+            if calib_path or fit_path:
+                offset = draft.prefix_len - proposal.prefix_len
+            if calib_path:
+                calib_rows = _arp_calibration_rows(
+                    draft, target_cache, selected_wire, offset, adapter
+                )
             second = self._cee_verify_proposal(
                 proposal,
                 draft_cache,
                 target_cache,
                 wire_probabilities=wire_probs,
                 output_device=draft_device,
+                matcher=matcher,
             )
-            if charge_residual and not second.all_accepted:
+            if not matcher and charge_residual and not second.all_accepted:
                 comm.simulate_transfer(
                     self._residual_payload_bytes(wire_probs, proposal_k), "edge_cloud"
+                )
+            if calib_path:
+                try:
+                    _append_arp_trace(calib_path, calib_rows, "draft", offset, second)
+                except OSError:
+                    pass  # A missing diagnostics directory must not break decoding.
+            if fit_path:
+                _append_arp_trace(
+                    fit_path,
+                    _arp_fit_rows(adapter, draft.count, prompt_id),
+                    "draft",
+                    offset,
+                    second,
+                    pair=draft_pair,
+                )
+            if _proposal_observer is not None:
+                _proposal_observer(
+                    "draft", adapter, draft.count, draft.prefix_len - proposal.prefix_len, second
                 )
             self._trace_adaptive_calibration(
                 x=proposal.tokens,
@@ -424,7 +683,12 @@ class CeeSdMixin:
                 draft_accepted_this_iter=second.accepted_count,
             )
             stats.draft_accepted_tokens += second.accepted_count
-            if self.rl_adapter is not None and not static:
+            if use_summary:
+                # Count only this adapter's own extension, never carried tokens.
+                # A rejection before the extension yields zero useful proposals.
+                extension = max(0, second.accepted_count - forwarded_tokens.shape[1])
+                self.rl_adapter.observe_acceptance(extension, draft.count)
+            if self.rl_adapter is not None and not static and _round_credit is None:
                 reward = self.rl_adapter.compute_reward(
                     accepted=second.accepted_count,
                     generated=draft.count,
@@ -451,23 +715,46 @@ class CeeSdMixin:
             prefix = proposal.tokens[:, : second.accepted_end + 1]
             if second.accepted_end <= little_cache.current_length:
                 little_cache.rollback(second.accepted_end + 1)
-            rejection_bytes = 0.0
-            if not second.all_accepted:
-                rejection_bytes = 6.0 + self._adaptive_rejection_prob_bytes(
+            rejection_bytes = reply_prob_bytes = 0.0
+            if not matcher and not second.all_accepted:
+                reply_prob_bytes = self._adaptive_rejection_prob_bytes(
                     prob_data=wire_probs[:, second.accepted_count, :],
                     transfer_top_k=transfer_top_k,
                 )
+                rejection_bytes = 6.0 + reply_prob_bytes
             prefix = torch.cat((prefix, second.token), dim=1)
             comm.simulate_transfer(
                 INT_SIZE
                 + second.token.element_size() * second.token.numel()
                 + rejection_bytes,
                 "edge_cloud",
-                topk=transfer_top_k,
-                draft_len=proposal.count,
+                topk=0 if matcher else transfer_top_k,
+                draft_len=0 if matcher else proposal.count,
             )
-            _send_downlink_token(comm, second.token, "edge_end")
+            if not matcher:
+                _send_downlink_token(comm, second.token, "edge_end")
             prefix, eos_hit = self._stop_at_eos(prefix, prompt_len)
+            if matcher:
+                # Little knows the inner reply, but not Draft's new extension.
+                # Piggyback only committed extension IDs on the final reply.
+                end = min(second.accepted_end + 1, prefix.shape[1], max_tokens)
+                missing = prefix[:, draft.prefix_len : end]
+                comm.simulate_transfer(
+                    INT_SIZE + second.token.nbytes + missing.nbytes, "edge_end"
+                )
+            if _round_credit is not None:
+                # Pay for every forward and transfer, but reward only the output
+                # retained by _cee_finalize, including the Target token if it fits.
+                _round_credit.settle(
+                    comm,
+                    little.count,
+                    first.accepted_count,
+                    draft.count,
+                    second.accepted_count,
+                    reply_prob_bytes,
+                    batch_delay,
+                    committed=min(prefix.shape[1], max_tokens) - prefix_len,
+                )
             if eos_hit:
                 break
             if use_early_stopping and self._check_stopping_criteria(
@@ -479,6 +766,8 @@ class CeeSdMixin:
         end_event.record(stream=torch.cuda.current_stream())
         torch.cuda.synchronize()
         elapsed_time = start_event.elapsed_time(end_event) / 1000.0
+        if _round_credit is not None:
+            _round_credit.learn()
         return self._cee_finalize(
             prefix, prompt_len, max_tokens, stats, comm, elapsed_time
         )
@@ -490,6 +779,8 @@ class CeeSdMixin:
         gamma,
         top_k,
         adapter=None,
+        *,
+        matcher: _TokenMatch | None = None,
     ) -> _CeeProposal:
         """Snapshot just the generated positions, before policy or wire changes.
 
@@ -499,6 +790,20 @@ class CeeSdMixin:
         """
         if gamma < 0:
             raise ValueError("CEE proposal gamma must be nonnegative")
+        if matcher:
+            started = time.time()
+            tokens, row = prefix, None
+            for _ in range(gamma):
+                row = cache.forward_context(tokens)
+                token = matcher.draw(row, tokens.shape[1])
+                tokens = torch.cat((tokens, token), dim=1)
+                if adapter is not None and predict_from_cache(
+                    adapter, cache, sample=(row, token, self.args.temp)
+                ):
+                    break
+            return _CeeProposal(
+                tokens, None, prefix.shape[1], row, time.time() - started if gamma else 0.0
+            )
         if gamma == 0:
             return _CeeProposal(
                 prefix,
@@ -545,6 +850,7 @@ class CeeSdMixin:
         prob_payload_bits,
         charge_residual,
         proposal_top_k,
+        matcher: _TokenMatch | None = None,
     ) -> Tuple[_CeeVerification, float]:
         """Decide opportunistic forwarding or correct little's proposal at draft.
 
@@ -588,24 +894,23 @@ class CeeSdMixin:
             _move_token_tensor(proposal.tokens, draft_cache.device)
         )
         elapsed = time.time() - started
-        wire_probs, wire_bits = _uplink_prob_payload(
-            proposal.probabilities, prob_payload_bits
-        )
-        wire_probs = cast(torch.Tensor, wire_probs)
-        if proposal.count > 0:
-            tokens = proposal.tokens[:, proposal.prefix_len :]
-            selected_wire = torch.gather(wire_probs, 2, tokens.unsqueeze(-1)).squeeze(
-                -1
+        if matcher:
+            wire_probs = None
+            if proposal.count:
+                comm.transfer(proposal.tokens[:, proposal.prefix_len :], None, "edge_end")
+        else:
+            wire_probs, _ = _send_probability_proposal(
+                proposal, comm, "edge_end", prob_payload_bits
             )
-            comm.transfer(tokens, selected_wire, "edge_end", prob_bits=wire_bits)
         result = self._cee_verify_proposal(
             proposal,
             little_cache,
             draft_cache,
             wire_probabilities=wire_probs,
             output_device=little_device,
+            matcher=matcher,
         )
-        if charge_residual and not result.all_accepted:
+        if not matcher and charge_residual and not result.all_accepted:
             comm.simulate_transfer(
                 self._residual_payload_bytes(wire_probs, proposal_top_k), "edge_end"
             )
@@ -623,6 +928,11 @@ class CeeSdMixin:
         little proposal rows on the skip path. They are NOT reinterpreted using
         the new top-k, and remain present when the draft extension is empty.
         """
+        if draft.probabilities is None and first.carried_probabilities is None:
+            # IDs already include the corrected inner prefix. No q to concatenate.
+            return _CeeProposal(draft.tokens, None, prefix_len)
+        if draft.probabilities is None or first.carried_probabilities is None:
+            raise ValueError("Cannot mix ID-only and probability proposals")
         carried = first.carried_probabilities.to(draft.probabilities.device)
         if carried.shape != (1, draft.prefix_len - prefix_len, self.vocab_size):
             raise ValueError(
@@ -645,8 +955,9 @@ class CeeSdMixin:
         proposer_cache,
         verifier_cache,
         *,
-        wire_probabilities: torch.Tensor,
+        wire_probabilities: torch.Tensor | None,
         output_device,
+        matcher: _TokenMatch | None = None,
     ) -> _CeeVerification:
         """Verify a complete candidate window and settle its real cache endpoints.
 
@@ -664,7 +975,11 @@ class CeeSdMixin:
             or tokens.shape[0] != 1
             or proposal.prefix_len < 1
             or gamma < 0
-            or wire_probabilities.shape != (1, gamma, self.vocab_size)
+            or (wire_probabilities is None) != (matcher is not None)
+            or (
+                wire_probabilities is not None
+                and wire_probabilities.shape != (1, gamma, self.vocab_size)
+            )
         ):
             raise ValueError("CEE proposal token/probability window is inconsistent")
         if (
@@ -678,42 +993,45 @@ class CeeSdMixin:
                 "CEE verifier history must cover exactly the candidate "
                 "and bonus context"
             )
-        if (
-            not torch.isfinite(wire_probabilities).all()
-            or (wire_probabilities < 0).any()
-        ):
-            raise ValueError("CEE wire probabilities must be finite and nonnegative")
-        rows = history[
-            :, proposal.prefix_len - 1 : tokens.shape[1], : self.vocab_size
-        ].to(output_device)
+        rows = history[:, proposal.prefix_len - 1 :, : self.vocab_size]
         if not torch.isfinite(rows).all() or (rows < 0).any():
             raise ValueError(
                 "CEE verifier probabilities must be finite and nonnegative"
             )
-        wire = wire_probabilities.to(output_device)
-        candidate_tokens = tokens[:, proposal.prefix_len :].to(output_device)
-        selected_q = torch.gather(wire, 2, candidate_tokens.unsqueeze(-1)).squeeze(-1)
-        if (selected_q <= 0).any():
-            raise ValueError("CEE wire proposal has non-positive selected support")
-        selected_p = torch.gather(
-            rows[:, :gamma, :], 2, candidate_tokens.unsqueeze(-1)
-        ).squeeze(-1)
-        draws = torch.rand((1, gamma), device=output_device)
-        continuous = (
-            (draws < selected_p / selected_q).to(torch.int8).cummin(dim=1).values
-        )
-        accepted = int(continuous.sum().item())
+        candidates = tokens[:, proposal.prefix_len :]
+        if matcher:
+            # Compare on the verifier. Only the continuation ID crosses back.
+            accepted, token = matcher.verify(candidates, rows, proposal.prefix_len)
+            token = token.to(output_device)
+            carried = None
+        else:
+            assert wire_probabilities is not None
+            if (
+                not torch.isfinite(wire_probabilities).all()
+                or (wire_probabilities < 0).any()
+            ):
+                raise ValueError("CEE wire probabilities must be finite and nonnegative")
+            rows = rows.to(output_device)
+            wire = wire_probabilities.to(output_device)
+            index = candidates.to(output_device).unsqueeze(-1)
+            selected_q = torch.gather(wire, 2, index).squeeze(-1)
+            if (selected_q <= 0).any():
+                raise ValueError("CEE wire proposal has non-positive selected support")
+            selected_p = torch.gather(rows[:, :gamma, :], 2, index).squeeze(-1)
+            draws = torch.rand((1, gamma), device=output_device)
+            continuous = (
+                (draws < selected_p / selected_q).to(torch.int8).cummin(dim=1).values
+            )
+            accepted = int(continuous.sum().item())
+            if accepted == gamma:
+                token = sample_accept_token(rows[:, gamma, :], output_device=output_device)
+            else:
+                token = sample_reject_token(
+                    rows[:, accepted, :], wire[:, accepted, :], output_device=output_device
+                )
+            carried = rows[:, : accepted + 1, :].clone()
         accepted_end = proposal.prefix_len + accepted - 1
         all_accepted = accepted == gamma
-        if all_accepted:
-            token = sample_accept_token(rows[:, gamma, :], output_device=output_device)
-        else:
-            token = sample_reject_token(
-                rows[:, accepted, :],
-                wire[:, accepted, :],
-                output_device=output_device,
-            )
-        carried = rows[:, : accepted + 1, :].clone()
         # Both caches retain only context that has really been forwarded. Cache
         # implementations clamp a proposer endpoint beyond its last sampled row.
         apply_rollback(
@@ -839,7 +1157,7 @@ class CeeSdMixin:
         bandwidth = comm_simulator.bandwidth_edge_end_mbps
         latency = comm_simulator.ntt_edge_end_ms
         _little_adapter = getattr(self, "small_draft_adapter", None)
-        acc_probs = getattr(_little_adapter, "step_acc_probs", [])
+        acc_probs = policy_probabilities(_little_adapter)
 
         task_name = getattr(self, "task", "unknown")
         next_topk, next_threshold = self.little_rl_adapter.select_config(
@@ -849,6 +1167,7 @@ class CeeSdMixin:
             little_entropy,
             task_name,
             training=not getattr(self.args, "disable_rl_update", False),
+            **_sampling_state(self.little_rl_adapter, _little_adapter),
         )
         # 小模型层面的 top-k 压缩（如果需要）和 ARP 阈值
         # transfer_top_k = next_topk  # edge-end 通常不压缩
@@ -879,7 +1198,7 @@ class CeeSdMixin:
         bandwidth = comm_simulator.bandwidth_edge_cloud_mbps
         latency = comm_simulator.ntt_edge_cloud_ms
         _main_adapter = getattr(self, "draft_target_adapter", None)
-        acc_probs = getattr(_main_adapter, "step_acc_probs", [])
+        acc_probs = policy_probabilities(_main_adapter)
 
         # q 可能为 None（未开 top-k 压缩）；RL 的熵特征已在上面由
         # state_entropy(q, draft_model_cache) 取到，这里不需要 q。
@@ -891,6 +1210,7 @@ class CeeSdMixin:
             draft_entropy,
             task_name,
             training=not getattr(self.args, "disable_rl_update", False),
+            **_sampling_state(self.rl_adapter, _main_adapter),
         )
         # 更新 top-k 压缩参数和 ARP 阈值
         transfer_top_k = next_topk
@@ -956,54 +1276,13 @@ class CeeSdMixin:
         target_model_cache: KVCacheModel,
         draft_accepted_this_iter: int,
     ) -> None:
-        """按各自环境开关追加 ARP 校准及同索引的 top-k 分布诊断。"""
-        # ARP_CALIB_TRACE: 逐位配对 (ARP预测, 真接受概率) —— 校准诊断专用。
-        # 真值 = min(1, p_t(x_i)/p_d(x_i))（采样域）与 argmax 匹配（贪心域），
-        # 两个都dump，分析端按温度取用。arp 行只取 draft_target 头（主级）。
-        _calib_path = os.environ.get("ARP_CALIB_TRACE")
-        _calib_adapter = getattr(self, "draft_target_adapter", None)
-        _acc_probs_calib = list(
-            getattr(_calib_adapter, "step_acc_probs", []) or []
-        )
-        if _calib_path and _acc_probs_calib:
-            try:
-                _g_calib = len(_acc_probs_calib)
-                _toks_calib = x[0, prefix_len : prefix_len + _g_calib].tolist()
-                _rows_calib = []
-                for _i, _ap in enumerate(_acc_probs_calib):
-                    _tok = int(_toks_calib[_i])
-                    _row_d = draft_model_cache.prob_history[
-                        0, prefix_len - 1 + _i
-                    ]
-                    _row_t = target_model_cache.prob_history[
-                        0, prefix_len - 1 + _i
-                    ]
-                    _pd = float(_row_d[_tok])
-                    _pt = float(_row_t[_tok])
-                    _rows_calib.append(
-                        json.dumps(
-                            {
-                                "arp": float(_ap),
-                                "tok": _tok,
-                                "pd": _pd,
-                                "pt": _pt,
-                                "ratio": (
-                                    min(1.0, _pt / _pd) if _pd > 0 else 1.0
-                                ),
-                                "gmatch": int(
-                                    int(_row_t.argmax().item()) == _tok
-                                ),
-                            }
-                        )
-                    )
-                with open(_calib_path, "a") as _fh:
-                    _fh.write("\n".join(_rows_calib) + "\n")
-            except Exception:
-                pass
-        # TOPK_TRACE: 逐位 dump 草稿分布形状（排序质量/熵/目标token秩）——
-        # top-k 集中度诊断用。与 ARP_CALIB_TRACE 同点位同索引, 独立 env 门控。
+        """Keep the legacy TOPK_TRACE hook and its window separate from ARP."""
         _topk_path = os.environ.get("TOPK_TRACE")
-        if _topk_path and _acc_probs_calib:
+        if not _topk_path:
+            return
+        _calib_adapter = getattr(self, "draft_target_adapter", None)
+        _acc_probs_calib = getattr(_calib_adapter, "step_acc_probs", None)
+        if _acc_probs_calib:
             try:
                 _kg = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
                 _rows_tk = []
@@ -1014,19 +1293,14 @@ class CeeSdMixin:
                     _lh_tk = draft_model_cache.logits_history
                     if _lh_tk is not None:
                         _rd = torch.softmax(
-                            _lh_tk[0, prefix_len - 1 + _i, : self.vocab_size]
-                            .float(),
+                            _lh_tk[0, prefix_len - 1 + _i, : self.vocab_size].float(),
                             dim=-1,
                         )
                         _obj_tk = "true"
                     else:
-                        _rd = draft_model_cache.prob_history[
-                            0, prefix_len - 1 + _i
-                        ]
+                        _rd = draft_model_cache.prob_history[0, prefix_len - 1 + _i]
                         _obj_tk = "rebuilt"
-                    _rt = target_model_cache.prob_history[
-                        0, prefix_len - 1 + _i
-                    ]
+                    _rt = target_model_cache.prob_history[0, prefix_len - 1 + _i]
                     _srt, _ord = _rd.sort(descending=True)
                     _cum = torch.cumsum(_srt, 0)[
                         [k - 1 for k in _kg if k <= _srt.numel()]
@@ -1034,9 +1308,7 @@ class CeeSdMixin:
                     _tok_rank = int((_rd > _rd[_tok]).sum().item()) + 1
                     _tam = int(_rt.argmax().item())
                     _tam_rank = int((_rd > _rd[_tam]).sum().item()) + 1
-                    _ent = float(
-                        -(_rd[_rd > 0] * _rd[_rd > 0].log()).sum().item()
-                    )
+                    _ent = float(-(_rd[_rd > 0] * _rd[_rd > 0].log()).sum().item())
                     _rows_tk.append(
                         json.dumps(
                             {
@@ -1051,9 +1323,7 @@ class CeeSdMixin:
                                 "acc": int(_i < draft_accepted_this_iter),
                                 "obj": _obj_tk,
                                 "entropy": round(_ent, 4),
-                                "top20": [
-                                    round(float(v), 5) for v in _srt[:20]
-                                ],
+                                "top20": [round(float(v), 5) for v in _srt[:20]],
                             }
                         )
                     )

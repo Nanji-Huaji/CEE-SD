@@ -94,6 +94,7 @@ class _Case:
     graph: bool = False
     samples: int = 1
     arp_limit: int | None = None
+    verification: str = "rejection"
     eos: int = -1
     early_stop: bool = False
 
@@ -200,6 +201,7 @@ def _run(case, *, oracle=False):
 
     args = Namespace(
         eval_mode=case.mode,
+        cee_verification=case.verification,
         edge_cloud_bandwidth=10.0,
         edge_end_bandwidth=10.0,
         cloud_end_bandwidth=10.0,
@@ -383,6 +385,27 @@ def test_normal_paths_auxiliary_frozen_replay(mode, live):
 )
 def test_normal_wiring_auxiliary_frozen_replay(case):
     assert _snapshot(_run(case)) == _snapshot(_run(case, oracle=True))
+
+
+def test_token_match_preserves_adaptive_stopping_without_pricing_policy_k():
+    result = _run(_Case(
+        mode="adaptive_tridecoding", verification="token_match", live_policy=True,
+        gamma1=4, gamma2=4, arp_limit=1, budget=6, round_mode="per_round",
+    ))
+    _, metrics = result.outputs[0]
+    assert metrics["target_forward_times"] == 2
+    assert metrics["little_forward_times"] == 2
+    assert metrics["draft_forward_times"] == 4
+    assert metrics["edge_cloud_topk_history"] == [0, 0]
+    assert metrics["edge_cloud_draft_len_history"] == [3, 3]
+    assert metrics["edge_cloud_data_bytes"] == 8 + 2 * (3 * 8 + 12)
+    assert metrics["queuing_time"] == 0.25
+    for adapter, thresholds in (
+        (result.decoder.small_draft_adapter, [0.51, 0.11]),
+        (result.decoder.draft_target_adapter, [0.52, 0.21]),
+    ):
+        assert [e[1] for e in adapter.calls if e[0] == "predict"] == thresholds
+    assert not result.proposals  # no top-k reconstruction, even after policy changes
 
 
 def test_live_policy_uses_old_proposal_topk_then_current_billing_and_next_gamma():

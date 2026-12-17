@@ -20,6 +20,7 @@ from typing import List, Optional, Tuple
 
 import torch
 
+from ..adapter import policy_probabilities, predict_from_cache
 from ..baselines_helpers import (
     _add_per_model_wall_time,
     _finalize_comm_metrics,
@@ -100,6 +101,8 @@ class AdaptiveDecodingMixin:
         approx_model_cache, target_model_cache = self._acquire_draft_target_caches(
             "_adaptive_decoding_caches", _graph_kw, draft_top_k, 0, 0.0
         )
+        if getattr(self.args, "rl_arp_summary", False):
+            self.rl_adapter.acceptance_ema = 0.5
         stats = _AdaptiveDecodeStats()
         rng = DecodingRng()
         start_event = torch.cuda.Event(enable_timing=True)
@@ -180,6 +183,10 @@ class AdaptiveDecodingMixin:
             self.num_acc_tokens.append(this_step_accepted_tokens)
             step_end_time = time.time()
             if self.rl_adapter is not None:
+                if getattr(self.args, "rl_arp_summary", False):
+                    self.rl_adapter.observe_acceptance(
+                        this_step_accepted_tokens, current_gamma
+                    )
                 # Reward observes verification, before rollback and reject payloads.
                 step_time = step_end_time - step_start_time
                 step_comm_time = _reward_comm_s(self.args, comm_simulator, "edge_cloud")
@@ -276,15 +283,13 @@ class AdaptiveDecodingMixin:
                 rebuilt_rows.append(sample_probs.unsqueeze(1))
             next_tok = draw(sample_probs)
             x = torch.cat((x, next_tok), dim=1)
-            hidden_states = approx_model_cache.hidden_states
-            assert hidden_states is not None
-            if self.adapter.predict(hidden_states):
+            if predict_from_cache(self.adapter, approx_model_cache):
                 break
         rebuilt_draft_probs = torch.cat(rebuilt_rows, dim=1) if rebuilt_rows else None
         if self.rl_adapter is not None:
             bandwidth = comm_simulator.bandwidth_edge_cloud_mbps
             latency = comm_simulator.ntt_edge_cloud_ms
-            acc_probs = getattr(self.adapter, "step_acc_probs", [])
+            acc_probs = policy_probabilities(self.adapter)
             entropy = state_entropy(q, approx_model_cache)
             task_name = getattr(self, "task", "unknown")
             next_topk, next_threshold = self.rl_adapter.select_config(
