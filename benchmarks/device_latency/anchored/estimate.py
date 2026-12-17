@@ -1,6 +1,6 @@
-"""Conditional device substitutions, not measurements. Run with --out NEW or --check.
+"""Orin / RTX 4090 / A800 conditional main20 replay. No GPU or network.
 
-Read local released GSM8K clean rows and real forward traces. No ML runtime needed.
+Use --legacy only to reproduce the retired GSM8K tables with the old Middle DSSD.
 """
 
 from __future__ import annotations
@@ -28,8 +28,11 @@ SOURCES = {}
 def track(p):
     k = p.relative_to(ROOT).as_posix()
     if k not in SOURCES:
+        digest = hashlib.sha256()
         with p.open("rb") as f:
-            SOURCES[k] = hashlib.file_digest(f, "sha256").hexdigest()
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        SOURCES[k] = digest.hexdigest()
     return p
 
 
@@ -60,24 +63,29 @@ def dig(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-def scenarios(fam):
+def scenarios(fam, *, legacy=False):
+    if not legacy:
+        return [("orin", "4090")]
     boards = [("4060", "4090")]
     if fam == "llama":
         boards += [("orin", "4060"), ("orin", "4090")]
     return boards
 
 
-def role_mapping(fam, m, small, mid):
+def role_mapping(fam, m, small="orin", mid="4090"):
+    """Migrating runtime roles. The Target (and any local control) stays on A800."""
     if m in ("cee", "static"):
         return {"little": (small, SMALL[fam]), "draft": (mid, MID[fam])}
-    if m == "dssd":
-        return {"draft": (mid, MID[fam])}
-    if m in ("dsd", "tk-slt", "cuhlm"):
+    if m in ("dsd", "dssd", "tk-slt", "cuhlm"):
         return {"draft": (small, SMALL[fam])}
+    if m not in ("sd", "ar"):
+        raise ValueError(f"unrecognized method {m!r}")
     return {}
 
 
-def paths(fam, m):
+def paths(fam, m, *, legacy=False):
+    if m == "dssd" and not legacy:
+        raise ValueError("Historical Middle DSSD is invalid for main20")
     if fam == "llama":
         base = D / "a800_main/collected/cells"
         stem = m
@@ -100,8 +108,8 @@ def close(x, y):
     assert math.isclose(x, y, rel_tol=1e-7, abs_tol=1e-7), (x, y)
 
 
-def load(fam, m):
-    clean, tp = paths(fam, m)
+def load(fam, m, *, legacy=False):
+    clean, tp = paths(fam, m, legacy=legacy)
     rows = list(lines(only(clean.glob("*gsm8k.jsonl"))))
     met = obj(only(clean.glob("*metrics.json")))
     assert len(rows) == 80 and all(
@@ -179,8 +187,9 @@ def scale_credit(clean, trace, all_ms):
     return min(1, clean / trace, 1000 * clean / all_ms)
 
 
-def case(fam, m, sd, md, rows, met, trace, anchors, summaries, requests, shapes, validations):
-    plan = role_mapping(fam, m, sd, md)
+def legacy_case(fam, m, sd, md, rows, met, trace, anchors, summaries, requests, shapes, validations):
+    # Byte-reproduction only: the retired DSSD actually loaded the Middle model.
+    plan = {"draft": (md, MID[fam])} if m == "dssd" else role_mapping(fam, m, sd, md)
     base = {"family": fam, "method": m, "small_board": sd, "middle_board": md, "target_board": "A800"}
     local = not plan
     byrole = defaultdict(Counter)
@@ -418,8 +427,9 @@ def case(fam, m, sd, md, rows, met, trace, anchors, summaries, requests, shapes,
         )
 
 
-def generate(dest):
-    anchors = Anchors(D)
+def legacy_generate(dest):
+    SOURCES.clear()
+    anchors = Anchors(D, main20=False)
     sums = []
     req = []
     validations = []
@@ -427,9 +437,9 @@ def generate(dest):
     dest.mkdir(exist_ok=False, parents=True)
     for fam in FAMILIES:
         for method in METHODS:
-            rows, metrics, trace = load(fam, method)
-            for sb, mb in scenarios(fam):
-                case(fam, method, sb, mb, rows, metrics, trace, anchors, sums, req, shapes, validations)
+            rows, metrics, trace = load(fam, method, legacy=True)
+            for sb, mb in scenarios(fam, legacy=True):
+                legacy_case(fam, method, sb, mb, rows, metrics, trace, anchors, sums, req, shapes, validations)
 
     def tidy(rows):
         return [{k: (round(v, 9) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
@@ -467,22 +477,33 @@ def generate(dest):
     return sums
 
 
+def generate(dest, *, legacy=False):
+    if not __debug__:
+        raise RuntimeError("The evidence checks require Python without -O")
+    if legacy:
+        return legacy_generate(dest)
+    from replay import build
+    return build(dest)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--out", type=Path)
     g.add_argument("--check", action="store_true")
+    p.add_argument("--legacy", action="store_true", help="reproduce retired Middle-DSSD tables only")
     a = p.parse_args()
     if a.check:
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t) / "tables"
-            generate(tmp)
-            pub = HERE / "tables"
+            generate(tmp, legacy=a.legacy)
+            pub = HERE / "tables" if a.legacy else HERE.parent / "main20"
             assert sorted(p.name for p in tmp.iterdir()) == sorted(p.name for p in pub.iterdir())
-            assert all(f.read_bytes() == (pub / f.name).read_bytes() for f in tmp.iterdir())
-        print("Rebuilt all anchored result tables and input hashes byte-for-byte.")
+            for f in tmp.iterdir():
+                assert f.read_bytes() == (pub / f.name).read_bytes(), f.name
+        print(f"Verified {pub.name} result tables and input hashes byte-for-byte.")
     else:
-        generate(a.out)
+        generate(a.out, legacy=a.legacy)
 
 
 if __name__ == "__main__":

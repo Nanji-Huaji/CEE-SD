@@ -16,13 +16,15 @@ def table(name):
 
 class Substitutions(unittest.TestCase):
     def test_endpoint_not_runtime_named_role(self):
-        for m in ("dsd", "tk-slt", "cuhlm"):
-            self.assertEqual(
-                e.role_mapping("qwen3", m, "4060", "4090"), {"draft": ("4060", "qwen3-0.6b")}
-            )
-        self.assertEqual(
-            e.role_mapping("llama", "dssd", "orin", "4060"), {"draft": ("4060", "tiny-1.1b")}
-        )
+        for family in e.FAMILIES:
+            self.assertEqual(e.scenarios(family), [("orin", "4090")])
+            for m in ("dsd", "dssd", "tk-slt", "cuhlm"):
+                self.assertEqual(e.role_mapping(family, m), {"draft": ("orin", e.SMALL[family])})
+            self.assertEqual(e.role_mapping(family, "cee"), {
+                "little": ("orin", e.SMALL[family]), "draft": ("4090", e.MID[family])
+            })
+        with self.assertRaises(ValueError):
+            e.load("llama", "dssd")  # never consult the archived Middle run by default
         self.assertFalse(e.role_mapping("llama", "sd", "orin", "4060"))
 
     def test_credit_never_inflates_or_removes_entire_decode_plus_more(self):
@@ -32,8 +34,8 @@ class Substitutions(unittest.TestCase):
             self.assertLessEqual(alpha * total_ms, 1000 * clean + 1e-9)
 
     @unittest.skipUnless(e.D.exists(), "local raw device archive not installed")
-    def test_board_calibrations_and_holes(self):
-        A = Anchors(e.D)
+    def test_legacy_board_calibrations_and_holes(self):
+        A = Anchors(e.D, main20=False)
         self.assertEqual(len(A.cells), 216)
         r = dict(
             op="decode",

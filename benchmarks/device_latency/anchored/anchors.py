@@ -67,9 +67,9 @@ def _forward(dispatch, cache, *, draws=0):
 
 
 class Anchors:
-    """Missing source files give no cells; present but inconsistent data fail closed."""
+    """Main20 requires the new Qwen3 panels. main20=False is for the old archive."""
 
-    def __init__(self, D):
+    def __init__(self, D, *, main20=True):
         self.D = Path(D).resolve()
         self.root = self.D.parents[1]
         self.sources = {}
@@ -77,7 +77,7 @@ class Anchors:
         self._origins = defaultdict(set)
         receipts = {}
         manifest = self.D / 'latency_atlas/historical/receipts.json'
-        if manifest.is_file():
+        if not main20 and manifest.is_file():
             receipts = json.loads(self._bytes(manifest))
         for stem, model in [('llama', 'tiny-1.1b'), ('qwen3', 'qwen3-1.7b'), ('qwen15', 'qwen15-1.8b')]:
             for tag in ('main-r1', 'boundary-r3'):
@@ -89,9 +89,13 @@ class Anchors:
                 self._load(self.root / ref['path'], '4060', model, self._grid, ref['sha256'])
         for tag in ('all-grid', 'all-repeat'):
             self._load(self.D / 'latency_atlas/raw' / tag / 'result.jsonl', 'orin', 'llama-68m', self._orin)
-        for name, model in [('qwen06', 'qwen3-0.6b'), ('qwen05', 'qwen15-0.5b')]:
-            path = self.D / 'end_little_4060/hardware/raw' / name / f'{name}.jsonl'
-            self._load(path, '4060', model, self._little, receipts.get(name, {}).get('sha256'))
+        if main20:
+            from qwen3_boards import add_calibration
+            add_calibration(self)
+        else:
+            for name, model in [('qwen06', 'qwen3-0.6b'), ('qwen05', 'qwen15-0.5b')]:
+                path = self.D / 'end_little_4060/hardware/raw' / name / f'{name}.jsonl'
+                self._load(path, '4060', model, self._little, receipts.get(name, {}).get('sha256'))
 
         self.cells = []
         self._index = defaultdict(list)

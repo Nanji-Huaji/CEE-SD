@@ -1,21 +1,37 @@
-family,task,baseline,cee_tokens_over_baseline_tokens,allowable_extra_cee_minus_scaled_extra_baseline_s_per_80,margin_s_per_request,criterion
-qwen15,gsm8k,static,1.0,2.4370910864562916,0.030463638580703646,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen15,gsm8k,dssd,1.0022571148184494,239.53394983552198,2.9941743729440247,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen15,gsm8k,dsd,1.0022571148184494,1535.5680282063609,19.19460035257951,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen15,gsm8k,tk_slt,1.0021587675399863,45.08356486404131,0.5635445608005163,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen15,gsm8k,cuhlm,1.0024538672948566,622.21987582821,7.777748447852625,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen3,gsm8k,static,1.0,177.64079342572558,2.2205099178215697,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen3,gsm8k,dssd,1.0,184.93278903496417,2.311659862937052,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen3,gsm8k,dsd,1.0,1447.4862100344249,18.09357762543031,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen3,gsm8k,tk_slt,1.0,57.78440461053481,0.7223050576316851,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-qwen3,gsm8k,cuhlm,1.0,358.274122942132,4.4784265367766505,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,gsm8k,static,1.0,56.83623942805184,0.710452992850648,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,gsm8k,dssd,1.0,79.53327068209813,0.9941658835262267,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,gsm8k,dsd,1.0,705.1402247640035,8.814252809550045,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,gsm8k,tk_slt,1.0,229.93880782444154,2.8742350978055193,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,gsm8k,cuhlm,1.0,917.0185699520869,11.462732124401086,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,humaneval,static,1.0,-21.124395591382637,-0.264054944892283,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,humaneval,dssd,1.0,49.67927992141074,0.6209909990176342,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,humaneval,dsd,1.0,893.6844481299722,11.171055601624653,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,humaneval,tk_slt,1.0,391.614346377416,4.8951793297177,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
-llama,humaneval,cuhlm,1.0,1072.93879520768,13.411734940096,CEE faster iff Dcee - token_ratio * Dbaseline < margin; D=deployment protocol seconds minus A800 protocol seconds at fixed trajectory.
+family,task,baseline,cee_tokens_over_baseline_tokens,native_margin_s_per_80,conditional_margin_s_per_80,conditional_margin_s_per_decode,criterion
+llama,mt,dsd,1.0,1204.9850198603528,1249.9282596217304,7.812051622635815,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,mt,dssd,1.0,379.502246068708,453.995428218894,2.8374714263680874,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,mt,tk-slt,1.0,290.4163025794377,363.7596054490837,2.2734975340567734,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,mt,cuhlm,1.0,1884.265595034523,1924.5082333860314,12.028176458662696,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,he,dsd,1.0,893.6844481299721,917.881262415732,11.47351578019665,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,he,dssd,1.0,462.2120892739974,508.82425728695216,6.360303216086902,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,he,tk-slt,1.0,391.614346377416,437.4226403302521,5.467783004128151,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,he,cuhlm,1.0,1072.93879520768,1091.2642274969196,13.640802843711494,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,gsm8k,dsd,1.0,705.1402247640035,730.1259347627756,9.126574184534695,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,gsm8k,dssd,1.0,289.5822544485799,335.4650223284825,4.193312779106032,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,gsm8k,tk-slt,1.0,229.9388078244416,275.07331934992015,3.438416491874002,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+llama,gsm8k,cuhlm,1.0,917.0185699520868,937.3549939366297,11.716937424207872,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,mt,dsd,1.003370910698497,3638.7711534691925,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,mt,dssd,1.0041477712642406,900.8512078525808,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,mt,tk-slt,1.0041477712642406,210.61924635566425,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,mt,cuhlm,1.0042033073391958,1016.3922721435646,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,he,dsd,1.0,1320.5233298546739,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,he,dssd,1.0,188.50481989112623,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,he,tk-slt,1.0,50.98721641744186,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,he,cuhlm,1.0001959631589261,426.10142465091883,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,gsm8k,dsd,1.0022571148184494,1535.5680282063613,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,gsm8k,dssd,1.0021587675399863,269.0013646816366,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,gsm8k,tk-slt,1.0021587675399863,45.083564864041264,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen15,gsm8k,cuhlm,1.0024538672948566,622.2198758282101,,,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,mt,dsd,1.0,3449.4886528847837,3538.6904700283812,22.11681543767738,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,mt,dssd,1.0,747.6487123570278,1041.4634604446996,6.509146627779373,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,mt,tk-slt,1.0,189.3093738281705,482.89188941992273,3.018074308874517,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,mt,cuhlm,1.0,985.386531602017,1055.951719357009,6.5996982459813065,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,he,dsd,1.0,1570.2619416690904,1626.281681502446,20.328521018780574,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,he,dssd,1.0,308.1946818447275,443.31782981729793,5.541472872716224,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,he,tk-slt,1.0,79.02102741380936,214.11990429958976,2.676498803744872,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,he,cuhlm,1.0,449.4179667270337,504.304172664696,6.3038021583087005,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,gsm8k,dsd,1.0,1447.486210034425,1520.0073751973823,19.00009218996728,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,gsm8k,dssd,1.0,239.11144273593754,374.30054666698766,4.678756833337346,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,gsm8k,tk-slt,1.0,57.78440461053478,193.061993977116,2.41327492471395,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
+qwen3,gsm8k,cuhlm,1.0,358.27412294213207,435.3241811769875,5.441552264712344,CEE faster iff extra_cee_s - token_ratio * extra_baseline_s < margin from the corresponding fixed trajectory; positive means CEE leads.
