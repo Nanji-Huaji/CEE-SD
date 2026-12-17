@@ -268,6 +268,14 @@ _COMM_ACCOUNTING_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
+TABLE5_WAN_MBPS = 20.0
+
+
+def paper_bandwidth_floor(wan_mbps: float) -> float:
+    """Scale the trace floor with the nominal WAN rate, including low-bandwidth runs."""
+    return max(0.5, wan_mbps / 10)
+
+
 PROTOCOLS: dict[str, ProtocolSpec] = {
     # 论文主表口径（docs/protocol.md §2）。通信数值取论文正文建模值：
     # edge-cloud NTT 50ms、edge-end 563Mbps（Table II 的 76.3/941 留作敏感性分析）。
@@ -276,8 +284,9 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
         values={
             # 通信数值
             "edge_end_bandwidth": 563,
-            "edge_cloud_bandwidth": 46,
-            "cloud_end_bandwidth": 46,
+            "edge_cloud_bandwidth": TABLE5_WAN_MBPS,
+            "cloud_end_bandwidth": TABLE5_WAN_MBPS,
+            "min_bandwidth_mbps": paper_bandwidth_floor(TABLE5_WAN_MBPS),
             "ntt_ms_edge_cloud": 50,
             "ntt_ms_edge_end": 0.317,
             "batch_delay": 0.05,
@@ -318,10 +327,9 @@ PROTOCOLS: dict[str, ProtocolSpec] = {
             "use_stochastic_comm": True,
         },
         declared=(
-            "投机深度规则待定（docs/protocol.md §4）：单-γ 方法读 --gamma，"
-            "三级方法读 --gamma1/--gamma2，必须显式传，协议不代填",
-            "RL adapter 只作用于 tri 族、不作用于基线（L0 #12）：需 Step 2 实现，"
-            "当前协议不强制",
+            "投机深度由矩阵按方法和带宽指定（docs/protocol.md §4）："
+            "单-γ 方法读 --gamma，三级方法读 --gamma1/--gamma2，协议不代填",
+            "主表仅 CEE-SD 开启冻结的 RL adapter，由 main20 矩阵指定",
             "cuda graph 必须成对报告（开/关各一列或脚注），故协议不代填该开关",
         ),
     ),
@@ -450,7 +458,8 @@ def render_effective_report(
         f"edge_end={_fmt(getattr(args, 'ntt_ms_edge_end', '?'))}ms · "
         f"带宽 {_fmt(getattr(args, 'edge_end_bandwidth', '?'))}/"
         f"{_fmt(getattr(args, 'edge_cloud_bandwidth', '?'))}/"
-        f"{_fmt(getattr(args, 'cloud_end_bandwidth', '?'))} Mbps"
+        f"{_fmt(getattr(args, 'cloud_end_bandwidth', '?'))} Mbps · "
+        f"下限 {_fmt(getattr(args, 'min_bandwidth_mbps', '?'))} Mbps"
     )
 
     # 计费口径 + 真实消费
@@ -506,11 +515,6 @@ def render_effective_report(
     if depth:
         vals = " ".join(f"{k}={_fmt(getattr(args, k, '?'))}" for k in depth)
         lines.append(f"    投机深度   读取键={','.join(depth)} · {vals}")
-        if set(depth) != set(DEPTH_KEYS):
-            lines.append(
-                "    ⚠ γ 规则未定（docs/protocol.md §4）：单-γ 与三级方法读的不是"
-                "同一组键，比较时须显式对齐"
-            )
     else:
         lines.append(f"    投机深度   当前 eval_mode={mode!r} 不读任何 γ（无投机阶段）")
 

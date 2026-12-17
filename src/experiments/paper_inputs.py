@@ -327,6 +327,12 @@ def _checkpoints(configs) -> dict:
                     raise ValueError(
                         f"{role}/{pair}: pin both paths (incl. best) to latest.pth"
                     )
+                scaling = (c.get("state_bw_scaling"), c.get("state_latency_scaling"))
+                if scaling != ("log", "centi"):
+                    raise ValueError(
+                        f"{role}/{pair}: fluid-v3 paper runs require explicit state "
+                        f"scaling log/centi, got {scaling}"
+                    )
                 for suffix in ("", ".buffer"):
                     needed.add((f"rl_{role}", pair, latest + suffix))
             if spec.acc_head == "both" or (

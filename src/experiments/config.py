@@ -103,6 +103,15 @@ class ExpConfig(_ExplicitProtocol):
     use_cuda_graph: bool
 
 
+def pin_fluid_v3(config: ExpConfig) -> None:
+    """Select the deployed policy pair and its training-time state encoding."""
+    # Runtime prefers best.pth when present. The v3 latest.pth files carry
+    # the action grids, but not the normalization used by the two agents.
+    config["main_rl_best_path"] = config["main_rl_path"]
+    config["little_rl_best_path"] = config["little_rl_path"]
+    config.update(state_bw_scaling="log", state_latency_scaling="centi")
+
+
 def _head_path(override: str | None, source: str, target: str) -> str:
     # An explicit empty path is distinct from asking for a registry default.
     return resolve_acc_head_path(source, target) if override is None else override

@@ -126,8 +126,40 @@ def test_preflight_and_selection_are_readonly(offline, tmp_path, capsys):
     assert offline.call_count == 1
 
 
+def test_main20_preview_and_stale_selection(offline, capsys):
+    opts = ["--stage", "main20", "--dry-run"]
+    assert cli.main(opts) == 0
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert "cells=45/45" in header and len(rows) == 45
+    assert all(".bw20." in line and "floor=2Mbps" in line for line in rows)
+    assert sum("rl_state=log/centi" in line for line in rows) == 9
+    cee = next(c for c in cli.matrix.build_rerun_matrix("main20") if c["use_rl_adapter"])
+    legacy = {k: v for k, v in cee.items() if not k.startswith("state_")}
+    assert cli.main([*opts, "--cells", cli._cell_id(legacy)]) != 0
+    assert "unknown cell IDs" in capsys.readouterr().err
+    current = next(
+        line for line in rows if line.startswith("qwen3.gsm8k.dist_split_spec.")
+    )
+    assert (
+        ".g8-" in current and "draft=Qwen/Qwen3-0.6B target=Qwen/Qwen3-14B" in current
+    )
+    cell_id = current.split()[0]
+    assert cli.main([*opts, "--cells", cell_id]) == 0
+    assert "cells=1/45" in capsys.readouterr().out
+    c = next(
+        c for c in cli.matrix.build_rerun_matrix("main20") if cli._cell_id(c) == cell_id
+    )
+    for stale in (
+        cli.matrix.build_rerun_matrix("main46")[0],
+        dict(c, draft_model="Qwen/Qwen3-1.7B"),
+    ):
+        assert cli.main([*opts, "--cells", cli._cell_id(stale)]) != 0
+        assert "unknown cell IDs" in capsys.readouterr().err
+    offline.assert_not_called()
+
+
 def test_cell_identity_ignores_only_placement_and_name():
-    c = cli.matrix.build_rerun_matrix("main46")[0]
+    c = cli.matrix.build_rerun_matrix("main20")[0]
     renamed = dict(c, CUDA_VISIBLE_DEVICES="17", exp_name="older")
     assert cli._cell_id(renamed) == cli._cell_id(c)
     # Same displayed axes but a different semantic threshold must get a different path.

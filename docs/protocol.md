@@ -8,14 +8,22 @@
 
 ## 2. 主表的共同条件（`paper_table5`）
 
-当前论文主表（Table V）用 **20 Mbps**，含 3 个模型系列（Llama、Qwen1.5、Qwen3）× 3 个任务（MT-Bench noeval、GSM8K、HumanEval）× 5 种方法。CEE-SD 的 9 项在模拟 20 Mbps 链路下重新解码；四种固定策略基线的 36 项保留 46 Mbps 源运行的生成结果，按 20 Mbps 重算逐轮通信时间。取数示例见实验指南的[主表与 notebook](<experiments.md#main-table>)。`paper_table5` 是[协议预设](<../src/protocols.py>)；[分阶段脚本](<../src/experiments/matrix.py>)中的 `main46` 仍指 46 Mbps，`lowbw` 指 10 和 5 Mbps。
+当前论文主表（Table V）用 **20 Mbps**。在[分阶段入口](<../src/experiments/matrix.py>)选 `main20`，直接按模拟 WAN20 解码全部 45 项：3 个模型系列（Llama、Qwen1.5、Qwen3）× 3 个任务（MT-Bench noeval、GSM8K、HumanEval）× 5 种方法。`core` 再加 `cee-plus20` 和 `static20` 各 9 项；`performance` 还含 `lowbw` 的 10、5 Mbps。`main46`、`cee-plus46`、`static46` 仅供显式 46 Mbps 参考，不进这两个组合。
+
+[协议预设](<../src/protocols.py>) `paper_table5` 默认 WAN20，显式传入的参考档和低带宽参数仍优先。新主表不重算通信。仅在核对[历史归档](<experiments.md#main-table>)时区分：9 项 CEE-SD 直接按 WAN20 解码，36 项基线从 WAN46 逐轮重算通信，其中 9 项 DSSD 草稿模型不符合现协议。
 
 | 项目 | 主表条件 |
 |---|---|
 | 样本与生成 | 每任务抽 80 个样本，抽样种子和运行种子都是 1234。温度 0，`num_shots=3`，每次生成最多 128 个新 token，不启用任务早停。MT-Bench noeval 每题两轮，不拼 few-shot、不评分；HumanEval 只保存生成文本，不产生 pass@1。 |
+| 草稿与目标 | DSD、DSSD、TK-SLT、CUHLM 共用 Little → Target：Llama 68M → 13B、Qwen1.5 0.5B → 7B、Qwen3 0.6B → 14B。主表只有 CEE-SD 在两者之间加入中间模型。旧归档中以中间模型起草的 DSSD 不计入主表，必须用小模型重新解码，不能只回放通信或重算 FLOPs。 |
 | 模型与设备 | 本地 BF16、不量化，配置开启 CUDA Graph。比较耗时时还要核对实际用图情况、GPU 型号与分组、模型放置和预热条件。 |
 | 网络 | edge–end 为 563 Mbps。20 Mbps 主表将 edge–cloud 和 cloud–end 均设为 20 Mbps，带宽下限为 2 Mbps；46 Mbps 源配置对应 46、46、4.6 Mbps。edge–cloud 往返时延为 50 ms，edge–end 为 0.317 ms；两档都用同一 `static` 轨迹，带宽随时间变化。 |
-| 压缩（旧条目 #8） | `transfer_top_k_cap=0` 表示没有全局钳位。方法自己的 `transfer_top_k` 另定：DSD/DSSD 的 0 表示传完整概率行，不是零字节；CEE-SD 配 300，TK-SLT 配 320。 |
+| CEE-SD 策略 | 冻结 Main、Little 两份 fluid-v3 策略。两级都按[训练设置](<../scripts/run_rl_fluid_retrain.sh#L132-L151>)使用 `--state_bw_scaling log --state_latency_scaling centi`。这只改变策略观察到的输入，不改变链路、排队或计费。 |
+| 压缩（旧条目 #8） | `transfer_top_k_cap=0` 表示没有全局钳位。方法自己的 `transfer_top_k` 另定：DSD/DSSD 都为 0，表示不做 top-k 压缩。DSD 上行传完整概率行；DSSD 上行每个候选只传 token 和一个概率，拒绝时下行传完整目标分布。CEE-SD 配 300，TK-SLT 配 320。 |
+
+检查预览：9 项 CEE-SD 都应显示 `rl_state=log/centi`。以标称 20 Mbps、50 ms 为例，Main 的前两维是 `(0.440676, 0.5)`，不是历史值 `(0.02, 0.1)`。旧 WAN20 的 9 项 CEE-SD 需重新选取 `cell_id` 并完整解码；重算通信无法修正已经选过的动作。这次调整不改变其他 36 项的配置。
+
+直接调用评测脚本时，用 v3 权重须显式传入上表两个缩放参数。通用 CLI 仍为旧策略保留 `linear/linear` 默认值；复现旧对照可显式传 `--state_bw_scaling linear --state_latency_scaling linear`。续跑时旧汇总缺省的缩放按 `linear/linear` 处理，不会跳过新配置。
 
 ## 3. 往返次数与载荷分开核对
 
@@ -25,7 +33,7 @@
 
 ### 3.2 CUHLM：0.08 是工作点，不是质量结论
 
-速度矩阵给独立 CUHLM 的 `uncertainty_threshold` 设 0.08。`cee-plus46` 中的 CEE-CUHLM 还把外层实际读取的 `draft_target_threshold` 设为 0.08。阈值会改变访问 Target 的频率；在 Llama/GSM8K 上选出的值，不能证明其他系列或任务也与 Target 等准确。跳过云验证的 token 不算 Target 接受。
+速度矩阵给独立 CUHLM 的 `uncertainty_threshold` 设 0.08。`cee-plus20` 中的 CEE-CUHLM 还把外层实际读取的 `draft_target_threshold` 设为 0.08。阈值会改变访问 Target 的频率；在 Llama/GSM8K 上选出的值，不能证明其他系列或任务也与 Target 等准确。跳过云验证的 token 不算 Target 接受。
 
 ### 3.3 TK-SLT：按实际发送行数计费
 
@@ -39,9 +47,9 @@
 
 ## 4. 投机深度：看方法实际读取哪个键
 
-单窗口方法读 `gamma`。20 Mbps 主表的 DSD 固定取 3，回放同窗口的 46 Mbps 源记录；`gamma=1` 是另一组敏感性对照，不混入主表。DSSD 和 TK-SLT 取 8，CUHLM 的配置值为 3。分阶段脚本在 46/10/5 Mbps 三档的 DSD 窗口分别为 3/1/1。完整 CEE-SD 读 `gamma1/gamma2`，Llama、Qwen1.5、Qwen3 的两级上限分别为 16/16、5/5、16/16。
+单窗口方法读 `gamma`。在 20/10/5 Mbps 三档，DSD 分别取 3/1/1；DSSD 和 TK-SLT 均取 8，CUHLM 配置为 3。46 Mbps 参考档与 20 Mbps 的窗口相同。完整 CEE-SD 读 `gamma1/gamma2`，Llama、Qwen1.5、Qwen3 的两级上限分别为 16/16、5/5、16/16。
 
-`static46` 用同系列、同窗口比较 Static 与完整方法；若选固定 5/5 的 `static5`，完整方法也必须取 5/5。历史 `build_matrix()` 默认单窗口为 3，还可读环境覆盖值；它与当前 `build_rerun_matrix()` 不是同一个入口。
+`static20` 用同系列、同窗口比较 Static 与完整方法。`static5` 和 `full5` 的 5 指固定窗口 5/5，不是带宽，二者都用 20 Mbps；Qwen1.5 的 5/5 完整对照直接复用 `main20`。`build_matrix()` 默认与 `main20` + `lowbw` 一致，但允许环境覆盖。正式出表用不读这些覆盖值的 `build_rerun_matrix()`。
 
 ## 5. 出表前检查
 

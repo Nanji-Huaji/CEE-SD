@@ -104,7 +104,7 @@ def parse_args(argv=None):
 def build_config(
     mode_value: str, gamma: int, bw: float, arm: str, samples: int
 ) -> dict:
-    little, draft, target = LLAMA_SERIES
+    little, _, target = LLAMA_SERIES
     is_cuhlm = mode_value == "uncertainty_decoding"
     is_tkslt = mode_value == "tk_slt"
     cfg = create_config(
@@ -141,7 +141,7 @@ def build_config(
         run_full_dataset=False,
         random_sample=True,
         sample_seed=1234,
-        draft_model=draft if mode_value == "dist_split_spec" else little,
+        draft_model=little,
         target_model=target,
         little_model=little,
     )

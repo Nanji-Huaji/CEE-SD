@@ -4,12 +4,12 @@
 
 当前注册表有 25 个名称，对应 18 个实现。主表只选下面五种。第一列先列矩阵实际使用的名称，再列指向同一函数的别名；别名不算另一种方法。
 
-## `main46`：五种默认方法
+## `main20`：五种默认方法
 
 | 方法与注册名 | 模型和方法特征 | 实现；先看的测试 |
 |---|---|---|
 | DSD：`dist_spec`、`dsd` | 双模型；矩阵用端侧小模型起草，按完整概率行计费 | [分布式双模型实现](<../src/baselines/dual.py>)；[Target 放置](<../test/test_dsd_target_placement.py>) |
-| DSSD：`dist_split_spec`、`dssd` | 双模型；矩阵用中间模型起草，拒绝时的下行载荷与 DSD 不同 | [分布式双模型实现](<../src/baselines/dual.py>)；[DSSD 载荷](<../test/test_dssd_payload.py>) |
+| DSSD：`dist_split_spec`、`dssd` | 双模型；与 DSD 使用相同的端侧小模型和目标模型，拒绝时的下行载荷与 DSD 不同 | [分布式双模型实现](<../src/baselines/dual.py>)；[DSSD 载荷](<../test/test_dssd_payload.py>) |
 | CUHLM：`uncertainty_decoding`、`cuhlm` | 双模型；不确定度决定是否调用 Target | [CUHLM](<../src/baselines/cuhlm.py>)；[CPU 行为测试](<../test/test_cuhlm_cpu_contracts.py>) |
 | TK-SLT：`tk_slt`、`tkslt` | 双模型；上行传稀疏概率值，无 RL 或验收头 | [TK-SLT](<../src/baselines/tk_slt.py>)；[CPU 行为测试](<../test/test_tk_slt_cpu_contracts.py>) |
 | CEE-SD：`adaptive_tridecoding`、`cee_sd` | Little→Draft→Target；完整方法用两级 RL 和两个验收头 | [CEE-SD](<../src/baselines/cee.py>)；[解码行为测试](<../test/test_cee_sd_contracts.py>) |
@@ -26,13 +26,13 @@
 | `cee_cuhlm` | 三级组合；外层对单个候选采用 CUHLM 规则，不能与独立 CUHLM 合并成一行 | [CEE-CUHLM](<../src/baselines/cee_cuhlm.py>)；[外层行为测试](<../test/test_cee_cuhlm_contracts.py>) |
 | `cee_dsd`、`cee_dssd` | 两个不同的三级组合，不是别名。分别把内层生成接到 DSD、DSSD 外层。 | [两种组合的实现](<../src/baselines/cee_distributed.py>)；[CEE 回归测试](<../test/test_cee_refactor.py>) |
 
-`cee-plus46` 选择后三种组合方法（CEE-CUHLM、CEE-DSD、CEE-DSSD）。[能力表](<../src/mode_features.py>)描述一个模式支持哪些模型、RL 和验收头，不表示每个阶段都启用它们。判断一行实际需要的权重，要看[阶段配置](<../src/experiments/matrix.py>)和该行预检；例如 `cee-plus46` 不开启 RL adapter。
+`cee-plus20` 选择后三种组合方法（CEE-CUHLM、CEE-DSD、CEE-DSSD）。[能力表](<../src/mode_features.py>)描述一个模式支持哪些模型、RL 和验收头，不表示每个阶段都启用它们。判断一行实际需要的权重，要看[阶段配置](<../src/experiments/matrix.py>)和该行预检；例如 `cee-plus20` 不开启 RL adapter。
 
 ## 可选方法、参考线和兼容入口
 
 | 注册名 | 何时使用 | 实现与核对入口 |
 |---|---|---|
-| `specedge` | 可选双模型单请求链；双向只传 token ID。不使用 RL 或验收头，不在 `main46`。 | [SpecEdge](<../src/baselines/specedge.py>)；[token 传输测试](<../test/test_specedge.py>) |
+| `specedge` | 可选双模型单请求链；双向只传 token ID。不使用 RL 或验收头，不在 `main20`。 | [SpecEdge](<../src/baselines/specedge.py>)；[token 传输测试](<../test/test_specedge.py>) |
 | `adaptive_decoding` | 独立双模型方法，支持主 RL 和 Draft→Target 验收头；不是三级 CEE 的消融 | [双模型自适应解码](<../src/baselines/adaptive.py>)；[轮次测试](<../test/test_adaptive_decoding_rounds.py>) |
 | `sd` | 标准双模型投机解码 | [标准 SD](<../src/dual_decoding.py>)；[能力与注册](<../test/test_mode_features_registry.py>) |
 | `small`、`large` | 共用自回归函数，分别选择小模型或大模型。`quality` 矩阵中的 Target 自回归参考用 `large`。 | [自回归采样](<../src/autoregressive.py>)；[角色声明](<../src/mode_features.py>) |

@@ -1,4 +1,4 @@
-"""Run the Table V experiment matrix. Existing sweeps can also import this module."""
+"""Tunable sweep. For Table V use src.experiments.paper_rerun --stage main20."""
 
 import argparse
 import sys
@@ -116,13 +116,15 @@ def describe_config(config: dict) -> str:
     dataset = Path(str(config.get("eval_dataset", "?"))).stem.removeprefix("eval_")
     return (
         f"{str(config.get('eval_mode', '?')):22s} {dataset:16s} "
-        f"{config.get('target_model', '?')}"
+        f"{config.get('target_model', '?')} draft={config.get('draft_model', '?')} "
+        f"bw={config.get('edge_cloud_bandwidth', '?')}Mbps "
+        f"gamma={config.get('gamma', '?')}"
     )
 
 
 def parse_exp_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="论文 Table V 实验矩阵：三族模型 × 三数据集 × 五方法 × 三档带宽"
+        description="扫描 20/10/5 Mbps；主表请用 paper_rerun --stage main20"
     )
     parser.add_argument(
         "--only-modes",

@@ -162,6 +162,8 @@ def test_only_loaded_checkpoints_and_exact_pair_v3_hashes(tmp_path, monkeypatch)
         eval_mode="adaptive_tridecoding",
         use_rl_adapter=True,
         disable_rl_update=True,
+        state_bw_scaling="log",
+        state_latency_scaling="centi",
         little_model="llama-68m",
         draft_model="tiny-llama-1.1b",
         target_model="llama-2-13b",
@@ -212,6 +214,13 @@ def test_only_loaded_checkpoints_and_exact_pair_v3_hashes(tmp_path, monkeypatch)
         lock._checkpoints([{**c, "main_rl_best_path": "another/best.pth"}])
     with pytest.raises(ValueError, match="frozen"):
         lock._checkpoints([{**c, "disable_rl_update": False}])
+    for key in ("state_bw_scaling", "state_latency_scaling"):
+        wrong = {**c, key: "linear"}
+        with pytest.raises(ValueError, match="scaling"):
+            lock._checkpoints([wrong])
+        del wrong[key]
+        with pytest.raises(ValueError, match="scaling"):
+            lock._checkpoints([wrong])
     # Even a real production hash belonging to another pair/role must not pass.
     with pytest.raises(ValueError, match="production manifest"):
         lock._checkpoints(

@@ -191,6 +191,7 @@ def _base_args(**overrides) -> Namespace:
         edge_end_bandwidth=941,
         edge_cloud_bandwidth=46,
         cloud_end_bandwidth=46,
+        min_bandwidth_mbps=5.0,
         comm_round_trip_mode="per_transfer",
         charge_residual_payload=True,
         transfer_top_k_cap=16,
@@ -346,7 +347,9 @@ class TestProtocolApplication(unittest.TestCase):
         app = apply_protocol(args, "paper_table5", [], _dest_to_flags())
         self.assertEqual(args.ntt_ms_edge_cloud, 50)
         self.assertEqual(args.edge_end_bandwidth, 563)
-        self.assertEqual(args.edge_cloud_bandwidth, 46)
+        self.assertEqual(args.edge_cloud_bandwidth, 20.0)
+        self.assertEqual(args.cloud_end_bandwidth, 20.0)
+        self.assertEqual(args.min_bandwidth_mbps, 2.0)
         self.assertEqual(args.comm_round_trip_mode, "per_round")
         self.assertEqual(args.temp, 0.0)
         self.assertEqual(args.max_tokens, 128)
@@ -354,6 +357,22 @@ class TestProtocolApplication(unittest.TestCase):
         self.assertIn("ntt_ms_edge_cloud", app.applied)
         self.assertEqual(app.deviations, [])
         self.assertTrue(app.clean)
+
+    def test_reference_and_low_bandwidth_overrides_survive_the_main_preset(self):
+        for bw, floor in ((46.0, 4.6), (10.0, 1.0), (5.0, 0.5)):
+            with self.subTest(bw=bw):
+                explicit = dict(
+                    edge_cloud_bandwidth=bw,
+                    cloud_end_bandwidth=bw,
+                    min_bandwidth_mbps=floor,
+                )
+                args = _base_args(**explicit)
+                flags = [f"--{k}={v}" for k, v in explicit.items()]
+                app = apply_protocol(args, "paper_table5", flags, _dest_to_flags())
+                self.assertEqual({k: getattr(args, k) for k in explicit}, explicit)
+                self.assertEqual(
+                    {d.split("=")[0] for d in app.deviations}, set(explicit)
+                )
 
     def test_cli_override_wins_and_is_reported_as_deviation(self):
         args = _base_args(ntt_ms_edge_cloud=76.3)
@@ -415,8 +434,10 @@ class TestEffectiveReport(unittest.TestCase):
         self.assertNotIn("不消费", report)
         self.assertIn("gamma1", report)
 
-    def test_gamma_rule_flagged_undecided(self):
-        self.assertIn("规则未定", self._report("dsd"))
+    def test_paper_report_distinguishes_matrix_depth_from_protocol_defaults(self):
+        report = self._report("dsd")
+        self.assertIn("投机深度由矩阵按方法和带宽指定", report)
+        self.assertNotIn("规则未定", report)
 
     def test_unnamed_protocol_reported(self):
         report = self._report("dsd", name="none")

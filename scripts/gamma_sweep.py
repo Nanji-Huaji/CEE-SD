@@ -3,8 +3,8 @@
 
 为什么需要这个
 --------------
-docs/protocol.md §4：γ 是协议里**唯一未冻结**的超参。主矩阵目前对所有
-单-γ 基线统一取 ``GAMMA_SINGLE = 3``（对齐论文前向数），但 TK-SLT 的
+docs/protocol.md §4：主表固定各方法在 20 Mbps 的工作点；这里独立扫描，
+以 ``GAMMA_SINGLE = 3`` 作参考，不自动修改主表。TK-SLT 的
 理论（Theorem 2）表明 γ* 依赖 (α, b, c) = (接受率, 通信/验证比, 草稿/
 验证比)——不同方法、不同模型对的 γ* 本来就不该一样。这个脚本把"γ 取
 几"从拍脑袋变成可复现的实验：
@@ -65,6 +65,8 @@ from exp import (  # noqa: E402
     merge_summaries,
     run_experiments_parallel,
 )
+from src.experiments.config import pin_fluid_v3  # noqa: E402
+from src.protocols import TABLE5_WAN_MBPS, paper_bandwidth_floor  # noqa: E402
 
 # --------------------------------------------------------------------------- #
 # 方法表：与 exp.py 主矩阵 dispatch 逐项对齐（uncertainty_threshold /
@@ -73,7 +75,7 @@ from exp import (  # noqa: E402
 MODE_CHOICES: dict[str, dict] = {
     # 显示名: (eval_mode 值, uncertainty_threshold, transfer_top_k, 中模型当草稿)
     "dsd": ("dist_spec", 0.8, 0, False),
-    "dssd": ("dist_split_spec", 0.8, 0, True),
+    "dssd": ("dist_split_spec", 0.8, 0, False),
     "cuhlm": ("uncertainty_decoding", exp.UNCERTAINTY_THRESHOLD_CUHLM, 300, False),
     "tk_slt": ("tk_slt", 0.8, exp.TRANSFER_TOP_K_TKSLT, False),
     # 可选：本方法（三级，γ1=γ2=γ 耦合粗扫；完整 2D 网格另做）
@@ -237,10 +239,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--bandwidth",
         type=float,
-        default=46.0,
-        help="edge-cloud/WAN 带宽 Mbps（主矩阵对齐值为 46；同时进文件 tag 与"
-        "理论模型的 b̂）。注意：链路模拟器默认 min_bandwidth_mbps=5，"
-        "低于 5 会被静默钳位",
+        default=TABLE5_WAN_MBPS,
+        help="WAN 带宽 Mbps（默认与 main20 对齐；带宽下限为 max(0.5, WAN/10)）",
     )
     parser.add_argument(
         "--max-workers", type=int, default=4, help="并行 GPU 数（默认 4）"
@@ -305,7 +305,7 @@ def default_summary_path(args, tag_modes: str) -> Path:
     tag = f"{tag_modes}_{args.series}_{dataset_name}"
     if args.quick:
         tag += "_quick"
-    # 带宽进 tag（46 = 主矩阵对齐值/历史默认，不后缀以保持旧文件名兼容）
+    # 46 是历史默认，不后缀以保持旧文件名兼容；20 Mbps 写入独立的 _bw20。
     if args.bandwidth != 46.0:
         tag += f"_bw{args.bandwidth:g}"
     # 带宽模型进 tag（2026-10-09 统一口径 §3.4）：fluid 的通信数字与
@@ -314,6 +314,11 @@ def default_summary_path(args, tag_modes: str) -> Path:
     # 历史文件名（无后缀）= instant 口径，保持不动。
     if SWEEP_BW_MODEL == "fluid":
         tag += "_fluid"
+    # Do not pool the old middle-draft DSSD runs into the same (mode, γ) bucket.
+    if "dssd" in tag_modes.split("-"):
+        tag += "_little"
+    if "ceesd" in tag_modes.split("-"):
+        tag += "_log_centi"
     return Path("experiment_results") / f"gamma_sweep_{tag}.json"
 
 
@@ -344,7 +349,7 @@ def build_configs(args) -> list[exp.ExpConfig]:
                         cloud_end_bandwidth=args.bandwidth,
                         # 与主矩阵同公式的带宽下限（见 exp.py 注释）：固定 5
                         # 会在 5 Mbps 档把 trace 削成近似常数
-                        min_bandwidth_mbps=max(0.5, args.bandwidth / 10),
+                        min_bandwidth_mbps=paper_bandwidth_floor(args.bandwidth),
                         # cmd_temp 显式传 --comm_bw_model，apply_protocol 只填
                         # 未显式设置的项——必须显式给（见 SWEEP_BW_MODEL 注释）
                         comm_bw_model=SWEEP_BW_MODEL,
@@ -374,6 +379,8 @@ def build_configs(args) -> list[exp.ExpConfig]:
                         sample_seed=1234 + repeat,
                     )
                 )
+                if is_ceesd:
+                    pin_fluid_v3(configs[-1])
     return configs
 
 
@@ -396,6 +403,7 @@ def load_cells(summary_path: Path) -> dict[tuple[str, int], dict]:
         )
     entries = json.loads(summary_path.read_text(encoding="utf-8"))
     buckets: dict[tuple[str, int], list[dict]] = {}
+    ceesd_scalings = set()
     for entry in entries:
         if entry.get("status") != "success":
             continue
@@ -404,6 +412,20 @@ def load_cells(summary_path: Path) -> dict[tuple[str, int], dict]:
         if not isinstance(metrics, dict) or "throughput" not in metrics:
             continue
         mode = str(config.get("eval_mode", "?"))
+        if mode == "adaptive_tridecoding":
+            ceesd_scalings.add(
+                (
+                    config.get("state_bw_scaling", "linear"),
+                    config.get("state_latency_scaling", "linear"),
+                )
+            )
+            if len(ceesd_scalings) > 1:
+                raise ValueError("CEE-SD 策略的状态缩放不同，不能合并扫描结果")
+        if mode == "dist_split_spec" and (
+            not config.get("little_model")
+            or config.get("draft_model") != config["little_model"]
+        ):
+            raise ValueError("DSSD 草稿模型与 Little 不符，不能合并旧扫描结果")
         gamma = config.get("gamma")
         if not isinstance(gamma, int):
             continue
@@ -597,7 +619,7 @@ def _argmax_speedup(p: float, lam: float, L: float, cap: int = 64) -> tuple[int,
 
 
 def tk_slt_theory(
-    mode_value: str, cells, gammas, bandwidth_mbps: float = 46.0
+    mode_value: str, cells, gammas, bandwidth_mbps: float = TABLE5_WAN_MBPS
 ) -> list[str]:
     """理论交叉验证：论文模型 vs 仓库链路模型。
 
@@ -732,12 +754,9 @@ def main(argv=None):
         print(analyze(args, summary_path))
         return
 
-    if args.bandwidth < 5.0:
-        print(
-            f"⚠ --bandwidth {args.bandwidth} 低于链路模拟器的 min_bandwidth_mbps=5"
-            f"（cmd_temp 不传该参数），有效带宽会被钳到 5 Mbps；"
-            f"如需更低请先在 cmd_temp 里透传 --min_bandwidth_mbps"
-        )
+    floor = paper_bandwidth_floor(args.bandwidth)
+    if args.bandwidth < floor:
+        print(f"⚠ --bandwidth {args.bandwidth} 低于模拟链路下限 {floor:g} Mbps")
 
     configs = build_configs(args)
     pending = filter_configs_for_resume(
@@ -753,7 +772,7 @@ def main(argv=None):
     if skipped:
         print(f"（按 {summary_path} 的成功记录跳过 {skipped} 个）")
     for config in pending:
-        print(f"  - {describe_config(config)}  γ={config['gamma']}")
+        print(f"  - {describe_config(config)}")
 
     if args.dry_run:
         print("\n[dry-run] 未执行任何实验。")

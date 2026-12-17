@@ -358,9 +358,14 @@ def _run(args):
     )
     for (key, c), group in placements:
         placement = "GPU " + ",".join(map(str, group)) if group else "unassigned"
+        policy = ""
+        if c["use_rl_adapter"]:
+            policy = f" rl_state={c['state_bw_scaling']}/{c['state_latency_scaling']}"
         print(
             f"{key}  {placement}  N={c['eval_data_num']} "
-            f"tokens={c['max_tokens']} k={c['transfer_top_k']}"
+            f"tokens={c['max_tokens']} k={c['transfer_top_k']} "
+            f"floor={c['min_bandwidth_mbps']:g}Mbps "
+            f"draft={c['draft_model']} target={c['target_model']}{policy}"
         )
     if not (args.preflight or args.execute):
         return 0
@@ -432,7 +437,12 @@ def _run(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--stage", required=True, choices=matrix.RERUN_STAGES)
+    parser.add_argument(
+        "--stage",
+        required=True,
+        choices=matrix.RERUN_STAGES,
+        help="main20 = Table V; core adds WAN20 controls; *46 = reference only",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--dry-run", action="store_true", help="list cells and placement only (default)"
