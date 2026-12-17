@@ -1,0 +1,79 @@
+{
+  "laptop_4060": {
+    "confirmed_long_prefix_forwards": 0,
+    "confirmed_long_prefix_measurements": 0,
+    "historical_board_free_mib": 6723,
+    "historical_wddm_C_plus_G": 33,
+    "model": "Qwen3-0.6B",
+    "named_model_present": false,
+    "named_python_present": false,
+    "scope": "Historical literal-path/health check; not fresh shared-desktop admission or a GPU memory upper bound. CPU proposals and Orin are not 4060 samples.",
+    "uuid": "GPU-8559a9af-a084-cf43-b3e6-259308b3e767"
+  },
+  "linux_cpu": {
+    "included_in_hardware_timing": false,
+    "native_proposals": 13,
+    "real_case_count": 3
+  },
+  "orin": {
+    "device": "Jetson AGX Orin, SM87 MAXN",
+    "model": "Qwen3-0.6B",
+    "modes": {
+      "eager": {
+        "excluded_warmups": 39,
+        "measured_by_kind": {
+          "decode1_long": 30,
+          "decode1_mid": 30,
+          "draft_block": 30,
+          "prefill": 9,
+          "verify_k": 30
+        },
+        "measured_repetitions": 129,
+        "source_sha256": "67e2c1aab21a5c44f05dfbac33f797ab07fe2e5df13fe42525b1ed170e56a5eb"
+      },
+      "graph": {
+        "excluded_warmups": 39,
+        "measured_by_kind": {
+          "decode1_long": 30,
+          "decode1_mid": 30,
+          "draft_block": 30,
+          "prefill": 9,
+          "verify_k": 30
+        },
+        "measured_repetitions": 129,
+        "source_sha256": "8a5a9e380ec3356534ad9757bbe4ed97f4371c2f8d758d3651096ae7f1a67dee"
+      }
+    },
+    "scope": "Real little-stage repetitions only; two clocks on a repetition are not two samples. No full-device-chain throughput."
+  },
+  "rtx_4090": {
+    "admission_snapshots": 30,
+    "card_indices_per_snapshot": 4,
+    "collection_window_utc": [
+      "2026-12-11T11:31:43.703240+00:00",
+      "2026-12-11T12:31:48.524013+00:00"
+    ],
+    "holdout_request": 61,
+    "model": "Qwen1.5-1.8B-Chat",
+    "new_independent_continuous_passes": 0,
+    "new_matched_point_measurements": 0,
+    "occupied_card_observations": 120,
+    "registered_ops_not_measurements": {
+      "cee": 137,
+      "static": 176
+    },
+    "scope": "Bounded historical window, not current occupancy. Qwen3 4090 data do not fill either Qwen1.5 gap.",
+    "selected_card": null,
+    "weight_sha256": "a38426c7c167d39c4a9fc2e1d71d4bb03b8fdd5f83c80dcbc3b5ceaaf327ef00"
+  },
+  "schema": "endpoint-evidence-coverage/v1",
+  "source_sha256": {
+    "laptop4060_cpu_semantics/semantics.json": "d4fac9cb1dcb9ecfb1d384281b1619daab3b53b6a6294a00c6434ad9e561eec2",
+    "laptop4060_shared_2224/verified-outcome.json": "372cfc0a4314778094b60ed7fe3f02875eb4ef3eeffa93b6d29e88b4e6fedfa1",
+    "orin_qwen3_repair_1856/collected/v2/eager/result.jsonl": "67e2c1aab21a5c44f05dfbac33f797ab07fe2e5df13fe42525b1ed170e56a5eb",
+    "orin_qwen3_repair_1856/collected/v2/graph/result.jsonl": "8a5a9e380ec3356534ad9757bbe4ed97f4371c2f8d758d3651096ae7f1a67dee",
+    "water4090_qwen15_round3_segment/meta/local_fixture_audit.json": "e1ce816ad530285cdd14143130f1e3a3ff5da80b10a9d36aaa934fb8cffe35b6",
+    "water4090_round3_dispatch/admission.jsonl": "e62c33ad5b9086611e14d5d92f3e6a20ccca54825e65538083e1eba63f251e2f",
+    "water4090_round3_dispatch/segment_follow.jsonl": "a7f9dab2d29bcd7721d2219439fa413baaa7b1dc37139dfa27d34e3eff3e603d"
+  }
+}

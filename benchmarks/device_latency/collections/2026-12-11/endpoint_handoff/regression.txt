@@ -1,0 +1,15 @@
+test_all_120_card_observations_and_58_status_source_lines (test_handoff.HandoffTests.test_all_120_card_observations_and_58_status_source_lines) ... ok
+test_all_258_against_actual_source_lines (test_handoff.HandoffTests.test_all_258_against_actual_source_lines) ... ok
+test_identical_rebuild_and_output_exclusivity (test_handoff.HandoffTests.test_identical_rebuild_and_output_exclusivity) ... ok
+test_member_whitelist_and_privacy_fail_closed (test_handoff.HandoffTests.test_member_whitelist_and_privacy_fail_closed) ... ok
+test_noncanonical_zip_metadata_rejected (test_handoff.HandoffTests.test_noncanonical_zip_metadata_rejected) ... ok
+test_original_edge_evidence_reconciles (test_handoff.HandoffTests.test_original_edge_evidence_reconciles) ... ok
+test_source_clock_and_warmup_perturbations (test_handoff.HandoffTests.test_source_clock_and_warmup_perturbations) ... ok
+test_status_cannot_be_promoted (test_handoff.HandoffTests.test_status_cannot_be_promoted) ... ok
+test_verifier_runs_outside_checkout (test_handoff.HandoffTests.test_verifier_runs_outside_checkout) ... ok
+test_wrong_external_pin (test_handoff.HandoffTests.test_wrong_external_pin) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.988s
+
+OK
