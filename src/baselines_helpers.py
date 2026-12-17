@@ -16,6 +16,7 @@ import os
 from typing import Callable, List, Optional, cast
 
 import torch
+from safetensors import safe_open
 
 from .SpecDec_pp.specdec_pp.wrap_model import AcceptancePredictionHead
 from .acc_head_registry import anchor_repo_path, is_usable_acc_head_dir
@@ -126,10 +127,12 @@ def _send_downlink_index_only(comm_simulator, link_type: str) -> None:
     而非字节口径差异——docs/protocol.md §3 的 CUHLM 小节有完整说明。
     """
     comm_simulator.simulate_transfer(0, link_type)
-def load_acceptance_prediction_head(model_path: str) -> AcceptancePredictionHead:
-    # 先把仓库相对路径锚定到仓库根（与 CWD 无关），并在调用 HF 之前确认目录里
-    # 真的有一个 head。否则路径无效时 huggingface_hub 会把它当成 repo id 校验，
-    # 抛出与真实原因无关的 HFValidationError（acc head 没下载被误读成模型名写错）。
+
+
+def load_acceptance_prediction_head(
+    model_path: str, *, legacy_aliases: bool = False
+) -> AcceptancePredictionHead:
+    """严格加载本地 ARP 权重；仅显式复现旧实验时保留别名层的初始值。"""
     if not is_usable_acc_head_dir(model_path):
         raise FileNotFoundError(
             f"acc head 不可用：{model_path}"
@@ -141,28 +144,36 @@ def load_acceptance_prediction_head(model_path: str) -> AcceptancePredictionHead
             "与 src/SpecDec_pp/checkpoints/ 下的实际布局是否一致。"
         )
     path = anchor_repo_path(model_path)
-    try:
-        return AcceptancePredictionHead.from_pretrained(str(path))
-    except FileNotFoundError:
-        config_path = path / "config.json"
-        bin_path = path / "pytorch_model.bin"
-        safetensors_path = path / "model.safetensors"
-        if (
-            not config_path.is_file()
-            or not bin_path.is_file()
-            or safetensors_path.is_file()
-        ):
-            raise
+    with (path / "config.json").open() as f:
+        head = AcceptancePredictionHead(json.load(f))
 
-        with config_path.open() as f:
-            config = json.load(f)
-
-        head = AcceptancePredictionHead(config)
+    safetensors_path = path / "model.safetensors"
+    if safetensors_path.exists():
+        with safe_open(safetensors_path, framework="pt", device="cpu") as archive:
+            state_dict = {key: archive.get_tensor(key) for key in archive.keys()}
+            metadata = archive.metadata() or {}
+        # save_model 仅保存共享张量的一份，metadata 记录被省略的键 → 实体键。
+        # 只补模型缺少的键；不覆盖独立权重，也不把普通元数据当作参数。
+        saved_keys = set(state_dict)
+        for key in head.state_dict().keys() - saved_keys:
+            source = metadata.get(key)
+            if source in saved_keys:
+                state_dict[key] = (
+                    head.state_dict()[key] if legacy_aliases else state_dict[source]
+                )
+    else:
         state_dict = torch.load(
-            bin_path, map_location="cpu", weights_only=True
-        )  # 纯 state_dict；weights_only 防篡改文件执行代码（R5）
-        head.load_state_dict(state_dict, strict=True)
-        return head
+            path / "pytorch_model.bin", map_location="cpu", weights_only=True
+        )
+
+    # strict=True 检查键和形状，但会静默转换整数或复数权重。
+    for key, tensor in state_dict.items():
+        if not isinstance(tensor, torch.Tensor) or not tensor.is_floating_point():
+            raise RuntimeError(f"{path}: expected floating-point ARP tensor {key}")
+    head.load_state_dict(state_dict, strict=True)
+    return head
+
+
 def _move_token_tensor(tokens: torch.Tensor, device: torch.device) -> torch.Tensor:
     if tokens.device == device:
         return tokens
