@@ -1,0 +1,23 @@
+{
+  "qwen25": {
+    "cloud": {"id": "Qwen/Qwen2.5-72B-Instruct-AWQ", "folder": "Qwen2.5-72B-Instruct-AWQ", "kind": "awq", "devices": [0]},
+    "edge": {"id": "Qwen/Qwen2.5-7B-Instruct", "folder": "Qwen2.5-7B-Instruct", "kind": "bf16", "devices": [1]},
+    "end": {"id": "Qwen/Qwen2.5-1.5B-Instruct", "folder": "Qwen2.5-1.5B-Instruct", "kind": "bf16", "devices": [1]}
+  },
+  "qwen15": {
+    "cloud": {"id": "Qwen/Qwen1.5-110B-Chat-AWQ", "folder": "Qwen1.5-110B-Chat-AWQ", "kind": "awq", "devices": [0]},
+    "edge": {"id": "Qwen/Qwen1.5-7B-Chat", "folder": "Qwen1.5-7B-Chat", "kind": "bf16", "devices": [1]},
+    "end": {"id": "Qwen/Qwen1.5-1.8B-Chat", "folder": "Qwen1.5-1.8B-Chat", "kind": "bf16", "devices": [1]},
+    "extra": {"id": "Qwen/Qwen1.5-0.5B-Chat", "folder": "Qwen1.5-0.5B-Chat", "kind": "bf16", "devices": [1]}
+  },
+  "llama": {
+    "cloud": {"id": "LLM-Research/Meta-Llama-3.1-70B-Instruct-AWQ-INT4", "folder": "Meta-Llama-3.1-70B-Instruct-AWQ-INT4", "kind": "awq", "devices": [0]},
+    "edge": {"id": "LLM-Research/Meta-Llama-3.1-8B-Instruct", "folder": "Meta-Llama-3.1-8B-Instruct", "kind": "bf16", "devices": [1]},
+    "end": {"id": "LLM-Research/Llama-3.2-1B-Instruct", "folder": "Llama-3.2-1B-Instruct", "kind": "bf16", "devices": [1]}
+  },
+  "tiny": {
+    "cloud": {"id": "Qwen/Qwen2.5-7B-Instruct-AWQ", "folder": "Qwen2.5-7B-Instruct-AWQ", "kind": "awq", "devices": [0]},
+    "edge": {"id": "Qwen/Qwen2.5-1.5B-Instruct", "folder": "Qwen2.5-1.5B-Instruct", "kind": "bf16", "devices": [0]},
+    "end": {"id": "Qwen/Qwen2.5-0.5B-Instruct", "folder": "Qwen2.5-0.5B-Instruct", "kind": "bf16", "devices": [0]}
+  }
+}
