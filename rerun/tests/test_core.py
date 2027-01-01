@@ -84,7 +84,7 @@ class VConn(core.Oracle):
     def recv(self): self.clk[0] = max(self.clk[0], self.at); return self.reply
 def virtual(monkeypatch, ids, y, L, spec, net, limit, times):
     """core.generate on a clock that only moves by the given call and network times"""
-    clk = [0.0]; monkeypatch.setattr(core, "now", lambda: clk[0]); monkeypatch.setattr(core, "wait_until", lambda t: clk.__setitem__(0, max(clk[0], t))); e = lambda w, n: times["edge", w](n)
+    clk = [0.0]; monkeypatch.setattr(core, "ready", lambda conn, s: True); monkeypatch.setattr(core, "now", lambda: clk[0]); monkeypatch.setattr(core, "wait_until", lambda t: clk.__setitem__(0, max(clk[0], t))); e = lambda w, n: times["edge", w](n)
     return core.generate(ids, L, VConn(ids, y, clk, times["cloud", "verify"]), spec, P, net, limit, dict(end=lambda w, n: times["end", w](n), edge=e, small_edge=e))
 
 @pytest.mark.parametrize("spec", SPECS, ids=str)

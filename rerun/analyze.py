@@ -66,7 +66,9 @@ def speed_check(fam, plan, Q):
                 if c[1] != "prefill" and c[0] != "lan": x = d.setdefault(c[0], [0, 0]); x[0] += c[4]; x[1] += T[t["kind"]][c[0], c[1]](c[2])
             for r in t["rounds"]: x = d.setdefault("cloud", [0, 0]); x[0] += r["cloud"][1]; x[1] += T[t["kind"]]["cloud", "verify"](r["cloud"][0])
         out[a] = {k: round(100 * (x / y - 1), 2) for k, (x, y) in d.items()}
-    print("\nexecuted / recorded call time - 1 (%)"); [print(f"  {a:20s}", v) for a, v in out.items()]; return out
+    print("\nexecuted / recorded call time - 1 (%)"); [print(f"  {a:20s}", v) for a, v in out.items()]
+    if any(abs(x) > 5 for v in out.values() for x in v.values()): print("WARNING: calls in the run do not take the recorded time; find out why before using these numbers")
+    return out
 def net_args(plan, **kw): n = plan["net"]; return dict(dict(up=n["up"], down=n["down"], lan=n["lan"], mbps=8e-3 / n["b"]), **kw)
 def against_replay(fam, rows, Q, plan, groups):
     """live run / replay - 1 (%), on prompts whose text equals the recorded target. Replay uses the recorded call times."""

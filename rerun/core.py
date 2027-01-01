@@ -18,14 +18,18 @@ def lcp(a, b):
         n += 1
     return n
 def prob(coef, margin, entropy): return 1 / (1 + math.exp(-max(-700.0, coef[0] + coef[1] * margin + coef[2] * entropy)))
+# Waiting never sleeps: after 100 ms asleep the CPU needs some 20 ms more for the next model call, a cost per round that is not real.
 def wait_until(t):
-    d = t - now()
-    if d > 2: time.sleep((d - 1.5) / 1e3)
     while now() < t: pass
+def ready(conn, s):
+    t = now() + s * 1e3
+    while not conn.poll():
+        if now() > t: return False
+    return True
 class Cancel(Exception): pass
 def get(conn, s=900):
     """recv that does not hang for ever when the other side stalls (if it dies, recv raises EOFError)"""
-    if not conn.poll(s): raise TimeoutError("No reply from the cloud process")
+    if not ready(conn, s): raise TimeoutError("No reply from the cloud process")
     return conn.recv()
 
 class Node:
@@ -53,7 +57,7 @@ def cloud_loop(conn, make, make_small=None):
     global EOS
     r = make(); small = make_small() if make_small else None; node = None; EOS = getattr(r, "eos", EOS); conn.send("ready")
     while True:
-        m = conn.recv()
+        m = get(conn, math.inf)
         if m[0] == "stop": return
         if m[0] == "start": node = Node(r, "cloud", []); node.run(m[1], 1, "prefill"); conn.send(node.log[-1][4])
         elif m[0] == "verify":
