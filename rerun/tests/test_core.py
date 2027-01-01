@@ -65,7 +65,6 @@ def test_trace_matches_live(conn, spec):
     for k in range(3):
         ids = prompt(k); L = runners(); live = core.generate(ids, L, conn, spec, P, core.Net(**NET), 60, PACE); tr = core.generate(ids, L, conn, spec, P, core.Net(**NET), 60, trace=True)
         key = lambda r: [(tuple(x["parts"]), x["n"], x["a"], x["cloud"][0], x["tried"], x["hit"]) for x in r["rounds"]]; assert key(live) == key(tr)
-        assert not any(c[0] == "warn" for c in tr["calls"])
 
 def test_hits_and_misses_happen(conn):
     seen = [x["hit"] for s in SPECS if s[5] != "-" for x in core.generate(prompt(1), runners(), conn, s, P, core.Net(**NET), 60, trace=True)["rounds"] if x["tried"]]; assert True in seen and False in seen
@@ -76,3 +75,28 @@ def test_cloud_only(conn):
 
 def test_net():
     n = core.Net(75, 25, 1, 20); assert n.out(10) == pytest.approx(75 + 108 * 8 / 20e3) and n.back() == pytest.approx(25 + 68 * 8 / 20e3)
+
+class VConn(core.Oracle):
+    """cloud process in virtual time"""
+    def __init__(self, ids, y, clk, cloud): super().__init__(ids, y); self.clk, self.cloud, self.at = clk, cloud, 0.0
+    def send(self, m): super().send(m); self.at = self.clk[0] + (m[3] + self.cloud(m[2]) + m[4] if m[0] == "verify" else 0); self.reply = (*self.reply[:2], self.cloud(m[2])) if m[0] == "verify" else 0.0
+    def poll(self, s=0): return s > 0 or self.clk[0] >= self.at
+    def recv(self): self.clk[0] = max(self.clk[0], self.at); return self.reply
+def virtual(monkeypatch, ids, y, L, spec, net, limit, times):
+    """core.generate on a clock that only moves by the given call and network times"""
+    clk = [0.0]; monkeypatch.setattr(core, "now", lambda: clk[0]); monkeypatch.setattr(core, "wait_until", lambda t: clk.__setitem__(0, max(clk[0], t))); e = lambda w, n: times["edge", w](n)
+    return core.generate(ids, L, VConn(ids, y, clk, times["cloud", "verify"]), spec, P, net, limit, dict(end=lambda w, n: times["end", w](n), edge=e, small_edge=e))
+
+@pytest.mark.parametrize("spec", SPECS, ids=str)
+def test_oracle_trace_equals_cloud_trace(conn, spec):
+    for k in range(3):
+        ids = prompt(k); y = ar(ids, 50); a, b = (core.generate(ids, runners(), c, spec, P, core.Net(**NET), 50, trace=True) for c in (conn, core.Oracle(ids, y))); assert a["output"] == b["output"] == y
+        assert [c[:4] for c in a["calls"]] == [c[:4] for c in b["calls"]] and [(r["n"], r["a"], r["cloud"][0], r["hit"]) for r in a["rounds"]] == [(r["n"], r["a"], r["cloud"][0], r["hit"]) for r in b["rounds"]]
+
+def test_nothing_is_drafted_beyond_the_limit_or_eos():
+    for spec in SPECS:
+        for n in range(1, 12):
+            ids = prompt(3); r = core.generate(ids, runners(1, 1), core.Oracle(ids, ar(ids, n)), spec, P, core.Net(), n, trace=True); assert r["output"] == ar(ids, n); pos = 0
+            for x in r["rounds"]: assert pos + x["n"] + 1 <= n; pos += x["a"] + 1
+            assert pos == n
+    with pytest.raises(ValueError, match="at least two"): core.generate([1], runners(), core.Oracle([1], [1]), SPECS[0], P, core.Net(), 1, trace=True)

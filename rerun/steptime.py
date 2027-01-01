@@ -141,6 +141,7 @@ def main():
     info = dict(runner.info(), **hardware())
     result = dict(device=args.device_name, model=folder.name, what=args.what,
                   info=info, rows=rows, drift=drift)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     print(f"Median {drift['first_ms']:.3f} -> {drift['second_ms']:.3f} ms "
           f"({drift['pct']:+.2f}% drift)")
