@@ -48,7 +48,7 @@ class Ray:
 def simulate(y, rays, spec, P, limit=160):
     """Same record as core.generate(trace=True), from rays, including how many tokens each call has to catch up on.
     After a wrong guess the length of the discarded block is the policy's average."""
-    kind, g, h, free, risk, mode, gate = spec; tri = kind == "T"; D = "end" if kind in "ET" else "edge"; ld = rays["small" if kind in "EST" else "edge"]; le = rays["edge"]; pos = 0; plan = []; eos = set(core.EOS)
+    kind, g, h, free, risk, mode, gate = spec; tri = kind == "T"; D = "end" if kind in "ET" else "edge"; ld = rays["edge" if kind == "M" else "extra" if kind == "S" and "extra" in rays else "small"]; le = rays["edge"]; pos = 0; plan = []; eos = set(core.EOS)
     def build(p):
         if not tri: s, al = ld.walk(p, 0, g, free, risk, P[kind]); return s, al, (len(s), 0, 0), lcp(s, y[p:])
         d = ld.walk(p, 0, g, 0, risk, P["Tl"])[0]; a = 0

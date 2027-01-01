@@ -3,13 +3,20 @@ import json
 import os
 from pathlib import Path
 
-MODELS = json.loads(Path(__file__).with_name("models.json").read_text())
+MODELS = json.loads(Path(os.getenv("SD_MODELS_JSON", Path(__file__).with_name("models.json"))).read_text())
+RUNS = Path(os.getenv("SD_RUNS", "~/sd-exp/runs")).expanduser()
 
 
 def family(name):
     root = Path(os.getenv("SD_MODEL_ROOT", "~/sd-exp/models")).expanduser()
     return {role: dict(spec, folder=root / spec["folder"])
             for role, spec in MODELS[name].items()}
+
+
+def runner(spec):
+    """Real or fake (tests) model from a spec."""
+    from model import FakeRunner, Runner
+    return FakeRunner(**spec["fake"]) if spec["kind"] == "fake" else Runner(spec)
 
 
 def eos_ids(folder):

@@ -26,7 +26,10 @@ path = work / "wheel.zip"
 with urllib.request.urlopen(wheel["url"], timeout=120) as response, path.open("wb") as out:
     shutil.copyfileobj(response, out, 1024**2)
 with path.open("rb") as src:
-    if hashlib.file_digest(src, "sha256").hexdigest() != wheel["digests"]["sha256"]:
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: src.read(1024**2), b""):
+        digest.update(chunk)
+    if digest.hexdigest() != wheel["digests"]["sha256"]:
         raise SystemExit("vLLM wheel SHA256 mismatch")
 with zipfile.ZipFile(path) as archive, archive.open("vllm/_C.abi3.so") as src:
     with (work / "op").open("wb") as out:

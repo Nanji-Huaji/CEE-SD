@@ -136,6 +136,9 @@ class FakeRunner:
             return self._predict(cache), cache
         return [self._predict(cache[:i])[0] for i in range(len(cache) - keep + 1, len(cache) + 1)], cache
 
+    def scan(self, ids, keep):
+        return [self._predict(ids[:i]) for i in range(len(ids) - keep + 1, len(ids) + 1)], _FakeCache(ids)
+
     def check(self, ids, out):
         bad = []
         for i, emitted in enumerate(out):
@@ -248,6 +251,20 @@ class Runner:
                                   -(lp.exp() * lp).sum().double())).tolist()
             values[0] = int(values[0])
             return values, cache
+
+    def scan(self, ids, keep):
+        """[token, margin, entropy] after each of the last keep prefixes of ids, in one pass, and the cache."""
+        import torch
+        with torch.inference_mode():
+            z, cache = self._forward(ids, None, keep)
+            rows = []
+            for f in z.split(64):
+                f = f.float()
+                top = f.topk(2, -1).values
+                lp = f.log_softmax(-1)
+                rows += torch.stack((f.argmax(-1).double(), (top[:, 0] - top[:, 1]).double(),
+                                     -(lp.exp() * lp).sum(-1).double()), -1).tolist()
+            return [[int(t), m, e] for t, m, e in rows], cache
 
     def check(self, ids, out):
         import torch

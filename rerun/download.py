@@ -65,7 +65,10 @@ def fetch(job):
                 raise IOError(f"{name}: got {size(tmp)} bytes, expected {n}")
             if row.get("Sha256"):
                 with tmp.open("rb") as f:
-                    if hashlib.file_digest(f, "sha256").hexdigest() != row["Sha256"]:
+                    digest = hashlib.sha256()
+                    for chunk in iter(lambda: f.read(1024**2), b""):
+                        digest.update(chunk)
+                    if digest.hexdigest() != row["Sha256"]:
                         tmp.unlink()
                         raise IOError(f"SHA256 mismatch: {name}")
             tmp.replace(path)

@@ -53,7 +53,9 @@ def cloud_loop(conn, make, make_small=None):
         if m[0] == "start": node = Node(r, "cloud", []); node.run(m[1], 1, "prefill"); conn.send(node.log[-1][3])
         elif m[0] == "verify":
             _, seq, k, up, down = m; t = now(); wait_until(t + up); y = node.run(seq, k, "verify"); t = now(); wait_until(t + down); conn.send((y, node.log[-1][2], node.log[-1][3]))
-        elif m[0] == "check": conn.send(r.check(*m[1:])); node = None
+        elif m[0] == "check":
+            if hasattr(r, "guard"): r.guard.check()
+            conn.send(r.check(*m[1:])); node = None
         elif m[0] == "local": conn.send(cloud_only(r, small, *m[1:]))
 
 def cloud_only(r, small, ids, limit, spec, coef):
@@ -80,10 +82,10 @@ def draft(node, seq, cap, free, risk, coef, what, stop):
     return out, alive
 
 def generate(ids, L, conn, spec, P, net, limit=160, pace={}, trace=False):
-    """L: runners {"edge", "small"}; P: predictor coefficients by kind, "Tl"/"Te" for the two tiers of T.
+    """L: runners {"edge", "small"[, "extra": what S drafts with, else "small"]}; P: predictor coefficients by kind, "Tl"/"Te" for the two tiers of T.
     trace=True: no network, no pacing and nothing is cancelled, so the record can be re-timed for any device."""
     kind, g, h, free, risk, mode, gate = spec; tri = kind == "T"; log = []; rounds = []; n0 = len(ids); pc = {} if trace else pace
-    edge = Node(L["small" if kind == "S" else "edge"], "edge", log, pc.get("small_edge" if kind == "S" else "edge")); end = Node(L["small"], "end", log, pc.get("end")); D = end if kind == "E" else edge
+    edge = Node(L.get("extra", L["small"]) if kind == "S" else L["edge"], "edge", log, pc.get("small_edge" if kind == "S" else "edge")); end = Node(L["small"], "end", log, pc.get("end")); D = end if kind == "E" else edge
     conn.send(("start", ids[:-1])); prefill = conn.recv()
     for u in [edge] * (kind != "E") + [end] * (kind in "ET"): u.run(ids[:-1], 1, "prefill")
     def lan():
