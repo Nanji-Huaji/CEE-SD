@@ -23,6 +23,7 @@ def main():
         if belongs(read(out(r["qid"])), targets[r["qid"]])["stamp"] != stamp: raise SystemExit(f"{out(r['qid'])} was run with another plan or other arms; use a new tag")
     print(len(names), "arms;", len(todo), "of", len(rows), "prompts to do", flush=True)
     if not todo: return
+    if F["cloud"]["devices"][0] in F["edge"]["devices"]: print("WARNING: one card for all tiers; overlapping calls slow each other down")
     card = dict(devices=F["cloud"]["devices"][:1]); ctx = mp.get_context("spawn"); conn, b = ctx.Pipe(); p = ctx.Process(target=core.cloud_loop, args=(b, partial(runner, F["cloud"]), partial(runner, dict(F["end"], **card)) if a.incloud else None), daemon=True); p.start(); b.close()
     if core.get(conn, 3600) != "ready": raise RuntimeError("The cloud process did not start")
     L = {("small" if r == "end" else r): runner(s) for r, s in F.items() if r != "cloud"}; P = plan["coefs"]; warm = targets[todo[0]["qid"]] if a.split == "dev" else target(fam, panel(plan, "dev")[0]); core.EOS = tuple(warm["eos"])

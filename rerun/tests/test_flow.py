@@ -22,15 +22,49 @@ def flow(tmp_path_factory):
     for r in ("edge", "end", "extra"): go("collect.py", "fam", "rays", "--role", r)
     assert "0 of 11 to do" in go("collect.py", "fam", "rays", "--role", "end")
     for c, sc, p in (("dev", "screen.json", "plan.json"), ("fast", "screen2.json", "plan2.json")):
-        go("plan.py", "fam", "screen", "--devices", f"cloud={c},edge=dev,end=dev", "--screen", sc); go("collect.py", "fam", "traces", "--from", sc, "--split", "dev"); log = go("plan.py", "fam", "freeze", "--screen", sc, "--plan", p); print(log); go("collect.py", "fam", "traces", "--from", p, "--split", "test")
+        go("plan.py", "fam", "screen", "--devices", f"cloud={c},edge=dev,end=dev", "--screen", sc, *(["--budget", "cloud=3,edge=2"] if c == "dev" else [])); go("collect.py", "fam", "traces", "--from", sc, "--split", "dev", "--device", "dev"); log = go("plan.py", "fam", "freeze", "--screen", sc, "--plan", p); print(log); go("collect.py", "fam", "traces", "--from", p, "--split", "test", "--device", "dev", *["--all"] * (c == "dev"))
     assert "frozen once" in go("plan.py", "fam", "freeze", ok=False); return d / "runs/fam", go
 
 def test_plan(flow):
-    p = json.loads((flow[0] / "plan.json").read_text()); assert set(p["groups"]) == {"main", "nopre", "ablation"} and p["policies"] == dict(two=2385, three=510)
+    p = json.loads((flow[0] / "plan.json").read_text()); assert set(p["groups"]) == {"main", "nopre", "ablation", "budget"} and p["policies"] == dict(two=2385, three=510)
     m, o = p["groups"]["main"], p["groups"]["nopre"]; assert m[0][0] == "T" and m[0][5] == "B" and m[1][5] == "A" and {s[0] for s in m[2:]} == set("EMS"); assert all(s[5] == "-" for s in o) and o[0][0] == "T"; assert not set(p["dev_prompts"]) & set(p["test_prompts"])
     for a, v in p["dev"].items():
-        if a not in ("shortlist_gap", "pre_drafted"): assert set(v["mix"]) <= {plan.name(tuple(s)) for g in ("main", "nopre") for s in p["groups"][g]}
+        if a not in ("shortlist_gap", "pre_drafted", "budget"): assert set(v["mix"]) <= {plan.name(tuple(s)) for g in ("main", "nopre") for s in p["groups"][g]}
     assert all(-1e-6 < v < 3 for v in p["dev"]["shortlist_gap"].values()), p["dev"]["shortlist_gap"]
+
+def test_two_machines(flow):
+    """edge half and cloud half apart, put together, analysed and decided; with curves only, the result is the replay"""
+    d, go = flow; J = json.dumps; G = ("--groups", "main,nopre,budget"); V = ("collect.py", "fam", "verify", "--split", "test", "--incloud", "--device"); assert "has the cloud model on dev" in go(*V, "other", ok=False); print(go(*V, "dev")[-300:]); assert "0 of 5 to do" in go(*V, "dev")
+    assert "another device" in go("collect.py", "fam", "traces", "--split", "test", "--device", "other", ok=False)
+    p = json.loads((d / "plan.json").read_text()); b = p["budget"]; assert b["primary"] == b["cells"][0] == [3, 2] and len(b["cells"]) == len(b["picks"]) == 26 and b["picks"][0][0] == "T"
+    print(go("compose.py", "fam", "two", *G)); print(go("analyze.py", "fam", "two", *G, "--draws", "50")); a = json.loads((d / "two.json").read_text()); c = a["cloud_answers"]; assert c["verified"] and c["differ"] == 0 and a["timed"] == ["cloud", "edge", "end"] and set(a["incloud"]) == {"cloud-AR", "cloud-SD"} and a["budget"]["policy"] == plan.name(tuple(b["picks"][0])) and all(v["diff"][0] == 0 for v in a["replay"].values())
+    for dev, w in (("slow", "draft"), ("slow", "check")):                      # the same curves under another name: nothing was timed on "slow"
+        for r in ("edge", "end", "extra"):
+            f = d.parent / f"times/dev-{r}-{w}.json"
+            if f.exists(): (d.parent / f"times/{dev}-{r}-{w}.json").write_bytes(f.read_bytes())
+    (d / "plan3.json").write_text(J(dict(p, devices=dict(cloud="dev", edge="slow", end="slow")))); Z = ("--plan", "plan3.json", "--draws", "50")
+    assert "from curves: " in go("compose.py", "fam", "curves", *G, "--cloud-curve", "--plan", "plan3.json"); go("analyze.py", "fam", "curves", *G, *Z); print(go("analyze.py", "fam", "--replay", *Z)); a = json.loads((d / "curves.json").read_text()); r = json.loads((d / "plan3-replay.json").read_text()); assert all(x == 0 for v in a["replay"].values() for x in v["diff"] if x is not None) and not a["cloud_answers"]["verified"]
+    x, y = a["budget"], r["budget"][0]; assert x["costs"] == pytest.approx(y["costs"]) and x["budget"] == y["budget"] == [3, 2] and y["mixture"]["latency"] <= x["mixture"]["latency"] + 1e-6 and len(r["budget"]) == sum(s is not None for s in b["picks"])
+    assert all(v["mixture"]["slower"] is None or v["single"]["slower"] is None or v["mixture"]["slower"] <= v["single"]["slower"] + 1e-6 for v in r["budget"]); go("analyze.py", "fam", "curves", "--decide", "--plan", "plan3.json"); v = json.loads((d / "curves-decision.json").read_text()); assert not v["supported"] and not v["checks"]["cloud model confirms 99% of the recorded answers"] and set(v["budget"]["checks"]) == {"policy meets the budget", "measured, two tiers slower", "full menu, two tiers slower"}
+    f = next((d / "verify").glob("*/t_test0.json")); old = f.read_text(); f.write_text(J(dict(json.loads(old), blocks="x"))); assert "another blocks" in go("compose.py", "fam", "bad", *G, ok=False); f.write_text(old)
+
+def test_cloud_answers_are_checked():
+    """a cloud model that disagrees with the record is reported with position, token and gap"""
+    import core; from collect import answer; from model import FakeRunner
+    big = FakeRunner(300, 0, 1.0); ids = [1, 2, 3]; y = core.cloud_only(big, None, ids, 30, None, None)["output"]; L = dict(edge=FakeRunner(300, 1, .9), small=FakeRunner(300, 2, .7)); v = core.generate(ids, L, core.Oracle(ids, y), ("T", 4, 3, 0, 1, "-", 0), dict.fromkeys(("E", "Tl", "Te"), (0, 1, 0)), core.Net(), 30, trace=True); q = dict(ids=ids, output=y)
+    calls, off = answer(big, q, v["rounds"]); assert off == [] and [c[0] for c in calls] == [r["n"] + 1 for r in v["rounds"]]
+    calls, off = answer(FakeRunner(300, 5, .8), q, v["rounds"]); assert 0 < len(off) <= len(calls) and all(t != y[i] and g > 0 for i, t, g in off)
+
+def test_budget_gains_match_a_direct_loop():
+    import analyze, clock
+    g = np.random.default_rng(4); X = g.uniform(1, 9, (9, 6, 3)); N = g.integers(1, 9, (9, 6)).astype(float); D = analyze.draws(9, 40); cells = [[1.0, 1.5], [2.0, .1]]; got = analyze.budget_gains(X, N, [0, 1], cells, [2, 3, 4, 5], list("abcdef"), D)
+    for j, c in enumerate(cells):
+        def f(s): B = X[s][:, 2:].sum(0) / N[s][:, 2:].sum(0)[:, None]; t = X[s][:, j].sum(0) / N[s][:, j].sum(); return 100 * (clock.fastest(B, max(c[0], t[1]) * (1 + 1e-9), max(c[1], t[2]) * (1 + 1e-9))[0] / t[0] - 1)
+        v = [f(d) for d in D]; lo, hi = np.percentile(v, 5, method="lower"), np.percentile(v, 95, method="higher"); w = got[j]["mixture"]
+        for a, b in ((w["slower"], f(np.arange(9))), (w["ci"][0], lo), (w["ci"][1], hi)): assert (a is None and not np.isfinite(b)) or a == pytest.approx(b)
+
+def test_few_policies_cover_the_budgets():
+    C = np.array([[10, 5, 5], [20, 1, 5], [20, 5, 1], [11, 5, 5], [40, 1, 1]], float); cells = [[5, 5], [1, 5], [5, 1], [1, 1]]; assert set(plan.few(C, range(5), cells, 9)) == {0, 1, 2, 4}; assert plan.few(C, range(5), cells, 2, [3])[0] == 3 and plan.quickest(C, range(5), [.5, .5]) is None
 
 def test_run_and_analysis(flow):
     d, go = flow; R = ("run.py", "fam", "live", "--native", "fast", "--incloud", "--plan", "plan2.json"); A = ("analyze.py", "fam", "live", "--groups", "main,ablation", "--plan", "plan2.json", "--draws", "50")

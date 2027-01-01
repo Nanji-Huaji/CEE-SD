@@ -16,7 +16,12 @@ def family(name):
 def runner(spec):
     """Real or fake (tests) model from a spec."""
     from model import FakeRunner, Runner
-    return FakeRunner(**spec["fake"]) if spec["kind"] == "fake" else Runner(spec)
+    if spec["kind"] == "fake":
+        return FakeRunner(**spec["fake"])
+    import torch
+    if torch.cuda.device_count() == 1:                                         # a machine with one card: everything that is loaded goes there
+        spec = dict(spec, devices=[0])
+    return Runner(spec)
 
 
 def eos_ids(folder):

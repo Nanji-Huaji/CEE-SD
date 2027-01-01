@@ -48,6 +48,22 @@ def test_retime_equals_virtual_clock(monkeypatch, spec):
         finally: core.EOS = ()
     assert cut > 0 or spec[5] == "-" or spec[6] > .5
 
+def test_own_call_times():
+    """calls timed on the wanted device keep their duration, corrected by the curve when the width changes; the other tiers use the curves"""
+    c = [["edge", "draft", 1, 0, 7.0], ["edge", "draft", 1, 3, 6.0], ["end", "draft", 1, 5, 99.0]]; r = dict(rnd(2, [0, 3], [3, 3], False), cloud=[3, 50.0]); f = lambda **k: clock.retime(rec([r], c), T, N0, **k)
+    # the second call was timed at width 1, but has three tokens to take in: 6 * 5 / 3
+    assert f() == pytest.approx([3 + 5 + 2 + 35, 20, 8, 2]); assert f(own={"edge"}) == pytest.approx([7 + 10 + 2 + 35, 20, 17, 2]); assert f(own={"edge", "cloud"}) == pytest.approx([19 + 65, 50, 17, 2])
+
+@pytest.mark.parametrize("spec", SPECS, ids=str)
+def test_own_times_equal_to_the_curve_change_nothing(spec):
+    g = np.random.default_rng(2)
+    for k in range(40):
+        ids = prompt(k % 7); y = ar(ids, 40); t = random_times(g); net = core.Net(g.uniform(0, 80), g.uniform(0, 30), g.uniform(0, 3), 20); tr = core.generate(ids, runners(), core.Oracle(ids, y), spec, P, net, 40, trace=True); want = clock.retime(tr, t, net)
+        for c in tr["calls"]:
+            if c[0] != "lan" and c[1] != "prefill": c[4] = t[c[0], c[1]](c[2])
+        for r in tr["rounds"]: r["cloud"][1] = t["cloud", "verify"](r["cloud"][0])
+        assert clock.retime(tr, t, net, {"cloud", "edge", "end"}) == pytest.approx(want); assert len(tr["rounds"][0]["send"]) == tr["rounds"][0]["n"]
+
 def rays(y, ids, L, tail=31):
     out = {}
     for k, r in L.items():
@@ -84,3 +100,13 @@ def test_margin():
     assert clock.margin([[1, 3], [3, 1]], [1, 1])[0] == pytest.approx(100)      # the even mixture costs 2 of each
     assert clock.margin([[.9, .9]], [1, 1])[0] == pytest.approx(-10)
     assert clock.margin([[1, 1]], [1, 0])[0] == float("inf") and clock.margin([[1.2, 0], [.5, 1]], [1, 0])[0] == pytest.approx(20)
+
+def test_fastest():
+    B = [[10, 1, 9], [20, 3, 0], [12, 5, 0], [30, 1, 1]]; near = pytest.approx
+    assert clock.fastest(B, 5, 0)[0] == near(12) and clock.fastest(B, 3, 0)[0] == near(20) and clock.fastest(B, 4, 0)[0] == near(16) and clock.fastest(B, .5, 9)[0] == float("inf")
+    v, w = clock.fastest(B, 3, 4.5); assert v == near(11) and w == near([.5, 0, .5, 0])
+    g = np.random.default_rng(0)
+    for _ in range(50):                                                        # against a search over all pairs (an optimum under two budgets mixes at most three)
+        B = g.uniform(1, 9, (6, 3)); c, e = g.uniform(3, 8, 2); pairs = [a * B[i] + (1 - a) * B[j] for i in range(6) for j in range(6) for a in np.linspace(0, 1, 101)]; best = min((p[0] for p in pairs if p[1] <= c and p[2] <= e), default=np.inf); v, w = clock.fastest(B, c, e)
+        assert v <= best + 1e-9
+        if w is not None: p = w @ B; assert p[0] == near(v) and p[1] <= c + 1e-7 and p[2] <= e + 1e-7 and w.sum() == near(1)

@@ -141,5 +141,5 @@ def generate(ids, L, conn, spec, P, net, limit=160, pace={}, trace=False):
             except Cancel: ready = half = None
         a, new = judge(); hit = (ready or half) is not None and new == send + [guess]
         if not hit: ready = half = None
-        rounds.append(dict(parts=parts, n=n, a=a, cloud=[reply[0][1], reply[0][2]], block=[i0, i1], pre=[i1, len(log)], tried=tried, hit=hit)); seq += new; out, done = clip(seq[n0:], limit)
+        rounds.append(dict(parts=parts, n=n, a=a, cloud=[reply[0][1], reply[0][2]], block=[i0, i1], pre=[i1, len(log)], tried=tried, hit=hit, **(dict(send=send) if trace else {}))); seq += new; out, done = clip(seq[n0:], limit)
     return dict(output=out, kind=kind, complete=trace, ms=now() - t0, prefill=prefill, rounds=rounds, calls=[[a, b, c, n - n0, round(d, 3), round(e - t0, 3), round(o, 3)] for a, b, c, n, d, e, o in log])

@@ -2,6 +2,7 @@
 python plan.py FAMILY screen --devices cloud=a800,edge=a800,end=a800     fits the stopping rules, prices every policy, writes screen.json
 python collect.py FAMILY traces --from screen.json --split dev           runs the three-tier candidates, whose discarded blocks a replay cannot know
 python plan.py FAMILY freeze                                             final choice, writes plan.json (never overwritten)
+screen --budget cloud=15,edge=25: cloud and edge time a deployment allows per output token (ms), known before any result; frozen with the plan.
 Call times come from RUNS/times/DEVICE-MODELFOLDER-{verify,check,draft}.json (steptime.py)."""
 import argparse, hashlib, json, os
 from multiprocessing import Pool
@@ -84,8 +85,33 @@ def cover(X, n, t, base, start, size=8, tol=.1, draws=60):
         if len(chosen) >= size or gap() < tol: break
         if i not in chosen: chosen.append(i)
     return chosen
+def budgets(C, specs, primary=None):
+    """the primary budget, if any, and a 5 x 5 grid of (cloud, edge) budgets over the range in which two-tier methods can trade them"""
+    k = [i for i, s in enumerate(specs) if s[0] != "T"]; fast = lambda m: min((i for i in k if specs[i][0] == m), key=lambda i: C[i, 0]); lo, hi, e = C[k, 1].min(), C[fast("E"), 1], C[fast("M"), 2]
+    return ([list(primary)] if primary else []) + [[round(float(lo + (hi - lo) * i / 5), 2), round(float(e * j / 5), 2)] for i in range(1, 6) for j in range(1, 6)]
+def within(C, idx, cell):
+    """policies of idx that stay within a budget"""
+    return [i for i in idx if C[i, 1] <= cell[0] and C[i, 2] <= cell[1]]
+def quickest(C, idx, cell): return min(within(C, idx, cell), key=lambda i: C[i, 0], default=None)
+def few(C, idx, cells, size, first=()):
+    """at most size policies that together come close to the lowest latency of idx under every budget"""
+    best = [quickest(C, idx, c) for c in cells]; got = [i for i in first if i is not None]
+    def loss(S): q = [quickest(C, S, c) for c in cells]; return sum(1 if i is None else min(1, C[i, 0] / C[b, 0] - 1) for i, b in zip(q, best) if b is not None)
+    while len(got) < size and loss(got) > .005 * len(cells):
+        i = min((i for i in idx if i not in got), key=lambda i: loss(got + [i]), default=None)
+        if i is None: break
+        got.append(i)
+    return got
+def rivals(X, n, t, base, cell, size=6, draws=60):
+    """two-tier policies to measure against t under a budget: the quickest single one, then by weight in the quickest mixtures over resampled prompts"""
+    w = {}; C = per_token(X, n); one = quickest(C, base, cell)
+    for d in np.random.default_rng(0).integers(0, len(X), (draws, len(X))):
+        c = per_token(X, n, d); k = front(c[base]); _, v = clock.fastest(c[base][k], *cell)
+        for j, x in zip(k, [] if v is None else v):
+            if x > 1e-9: w[base[j]] = w.get(base[j], 0) + x
+    return list(dict.fromkeys([one] * (one is not None) + sorted(w, key=lambda i: -w[i])))[:size]
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("family", choices=MODELS); a.add_argument("step", choices=("screen", "freeze")); a.add_argument("--devices"); a.add_argument("--first", type=int); a.add_argument("--screen", default="screen.json"); a.add_argument("--plan", default="plan.json")
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("family", choices=MODELS); a.add_argument("step", choices=("screen", "freeze")); a.add_argument("--devices"); a.add_argument("--budget"); a.add_argument("--first", type=int); a.add_argument("--screen", default="screen.json"); a.add_argument("--plan", default="plan.json")
     a = a.parse_args(); fam = a.family; here = RUNS / fam; specs = [s for k in "TEMS" for s in menu(k)]; two = [i for i, s in enumerate(specs) if s[0] != "T"]; rows = prompts("dev")[:a.first]
     if a.step == "screen":
         dev = dict(x.split("=") for x in a.devices.split(",")); Q = load(fam, rows); P = fit(Q); n = np.array([len(q["output"]) for q in Q]); C = per_token(costs(Q, specs, P, fam, dev), n); g = {}
@@ -93,6 +119,10 @@ if __name__ == "__main__":
             base = two if m != "-" else [i for i in two if specs[i][5] == "-"]; I = [i for i, s in enumerate(specs) if s[0] == "T" and s[5] == m]; I = [I[j] for j in front(C[I])]; g[m] = [specs[i] for i in sorted(I, key=lambda i: -margin(C[base], C[i])[0])[:k]]
         out = dict(family=fam, devices=dev, curves=curve_digests(fam, dev), coefs=P, groups=g, limit=LIMIT, dev_prompts=[q["qid"] for q in Q]); print("coefs", P)
         fx = [i for i, s in enumerate(specs) if s[0] == "T" and s[4] == 1 and s[5] == "B"]; g["fixed"] = [specs[i] for i in sorted(fx, key=lambda i: margin(C[two], C[i])[0])[-5:]]   # re-tuned without early stopping, for the ablation
+        primary = None
+        if a.budget: b = dict(x.split("=") for x in a.budget.split(",")); primary = [float(b.pop("cloud")), float(b.pop("edge"))]; assert not b and min(primary) > 0
+        cells = budgets(C, specs, primary); I = [i for i, s in enumerate(specs) if s[0] == "T"]; g["budget"] = [specs[i] for i in few(C, I, cells, 8, [quickest(C, I, cells[0])] if primary else [])]; out["budget"] = dict(primary=primary, cells=cells)
+        if primary and quickest(C, I, cells[0]) is None: print("WARNING: no three-tier policy meets the primary budget")
         for m, v in g.items(): print(m, *[(name(s), C[specs.index(s)].round(2).tolist(), round(margin(C[two], C[specs.index(s)])[0], 2)) for s in v], sep="\n   ")
         save(here / a.screen, out); raise SystemExit
     if (here / a.plan).exists(): raise SystemExit(f"{here / a.plan} exists; a plan is frozen once")
@@ -109,15 +139,18 @@ if __name__ == "__main__":
     if note["pre_drafted"][name(specs[b])] < .2: print("WARNING: the primary policy hardly ever pre-drafts; its gate makes it a policy without pre-drafting")
     k, g, h, f, z, m, q = specs[b]; fixed = max((specs.index(s) for s in cand["fixed"]), key=lambda i: margin(C[two], C[i])[0])
     groups = dict(main=[specs[i] for i in (b, e, *B)], nopre=[specs[i] for i in (p, *N)], ablation=[specs[b], (k, g, h, f, z, "-", 0), (k, g, h, f, z, "A", q), (k, g, 0, f, z, m, q), (k, g, 0, f, z, "-", 0), (k, g, h, f, 1, m, q), specs[fixed]]); groups = {x: list(dict.fromkeys(v)) for x, v in groups.items()}
+    bud = sc["budget"]; cells = bud["cells"]; I = [specs.index(s) for s in all_ if s[0] == "T"]; lead = quickest(C, I, cells[0]) if bud["primary"] else None; own = few(C, I, cells, 6, [lead]); picks = [quickest(C, own, c) for c in cells]
+    groups["budget"] = [specs[i] for i in dict.fromkeys([*own, *(rivals(X, n, lead, two, cells[0]) if lead is not None else [])])]; note["budget"] = [dict(budget=c, policy=None if i is None else name(specs[i]), dev=None if i is None else C[i].round(3).tolist(), two_tier_mixture=clock.fastest(C[two][front(C[two])], *c)[0], two_tier_single=None if (j := quickest(C, two, c)) is None else float(C[j, 0])) for c, i in zip(cells, picks)]
+    for x in note["budget"]: x["two_tier_mixture"] = x["two_tier_mixture"] if np.isfinite(x["two_tier_mixture"]) else None
     # drafting inside the cloud: the same rounds as E without pre-drafting, with the end model on the cloud device
     T = times(fam, dev)["E"]; best_local = None
     for s in (s for s in menu("E") if s[5] == "-"):
         ms = 0
         for q_ in Q: core.EOS = tuple(q_["eos"]); r = clock.simulate(q_["output"], dict(small=clock.Ray(q_["output"], q_["rays"]["small"]), edge=None), s, P, LIMIT); ms += sum(T["cloud", "draft"](c[2]) for c in r["calls"]) + sum(T["cloud", "verify"](x["cloud"][0]) for x in r["rounds"])
         if best_local is None or ms / n.sum() < best_local[0]: best_local = (float(ms / n.sum()), (s[1], s[3], s[4]))
-    here_ = Path(__file__).parent; plan = dict(family=fam, devices=dev, curves=sc["curves"], net=vars(core.Net()), limit=LIMIT, coefs=P, groups=groups, incloud=best_local[1], incloud_dev=best_local[0], dev=note, trace_vs_simulation=off, policies=dict(two=len(two), three=len(specs) - len(two)),
+    here_ = Path(__file__).parent; plan = dict(family=fam, devices=dev, curves=sc["curves"], net=vars(core.Net()), limit=LIMIT, coefs=P, groups=groups, budget=dict(bud, picks=[None if i is None else specs[i] for i in picks]), incloud=best_local[1], incloud_dev=best_local[0], dev=note, trace_vs_simulation=off, policies=dict(two=len(two), three=len(specs) - len(two)),
         dev_costs={name(specs[i]): C[i].round(3).tolist() for i in [specs.index(s) for s in dict.fromkeys(s for v in groups.values() for s in v) if s in specs]}, dev_prompts=sc["dev_prompts"], test_prompts=[r["qid"] for r in prompts("test")],
-        rule="Primary: first arm of main. Its frontier margin is claimed only if the 5th bootstrap percentile is above 0 for the measured shortlist and also for the full two-tier menu by replay; replay counts only if it predicts the number of cloud calls of every measured arm within 1%; no output may leave the argmax of the cloud model by more than a tie (0.125). Both margins are always reported. analyze.py --decide applies this.",
+        rule="Primary: first arm of main. Its frontier margin is claimed only if the 5th bootstrap percentile is above 0 for the measured shortlist and also for the full two-tier menu by replay; replay counts only if it predicts the number of cloud calls of every measured arm within 1%; no output may leave the argmax of the cloud model by more than a tie (0.125). Both margins are always reported. If there is a primary budget: its policy is claimed to be faster than two tiers at that budget only if the 5th bootstrap percentile of the extra latency of the quickest two-tier mixture is above 0, measured and by replay of the full menu; a baseline may always use as much as the policy really used, which may exceed the budget by 5% at most. In a run composed from two machines, the cloud model must also give the recorded answer in 99% of the verifications, and differ elsewhere by no more than a tie. analyze.py --decide applies this.",
         code={p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:16] for p in sorted(here_.glob("*.py"))})
     save(here / a.plan, plan); print(json.dumps({k: plan[k] for k in ("incloud", "incloud_dev", "dev", "trace_vs_simulation", "policies")}, indent=1))
     for g, v in groups.items(): print(g, *[f"\n   {name(s):20s} {plan['dev_costs'].get(name(s))}" for s in v])

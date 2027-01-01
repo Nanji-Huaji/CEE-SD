@@ -13,11 +13,13 @@ Independent of the rest of this repository.
 | `download.py`, `get_awq_op.sh` | ModelScope download, AWQ operator from the vLLM 0.9.2 wheel (x86_64 only) |
 | `prompts.py`, `prompts.json` | 120 prompts: 8 dev and 32 test each from GSM8K, HumanEval, MT-Bench |
 | `steptime.py` | time of one model call by width, on any device |
-| `collect.py`, `plan.py`, `run.py`, `analyze.py` | the experiment, below |
+| `collect.py`, `plan.py`, `run.py`, `compose.py`, `analyze.py` | the experiment, below |
+| `split.sh` | the experiment on two machines, one command per machine |
 
 ## Setup
 
 ```sh
+# RTX 50 series, RTX PRO Blackwell: pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cu128   first; the default build has no kernels for them
 pip install torch==2.7.0 transformers==4.53.2 accelerate numpy scipy safetensors pytest   # Python >= 3.10
 export SD_MODEL_ROOT=~/sd-exp/models SD_AWQ_LIB=~/sd-exp/lib/_C.abi3.so SD_RUNS=~/sd-exp/runs   # the defaults
 ./get_awq_op.sh && python download.py tiny
@@ -25,7 +27,31 @@ python -m pytest tests                 # model tests skip without a GPU or the t
 python tests/smoke_gpu.py              # all policies with real models, about 10 GB of GPU memory
 ```
 
-## Experiment
+## Experiment on two machines
+
+The cloud model runs on one machine, the edge and the end model on another, at different times. Every model call is timed where it
+belongs; `compose.py` puts the calls and the emulated network on one time line, with overlap and cancellation. The end tier can take
+its call times from a third device that only ran `steptime.py`. Copy the contents of `$SD_RUNS` (small JSON files) between the steps.
+
+```sh
+export CLOUD=pro6000 EDGE=5090d END=orin BUDGET=cloud=..,edge=..   # BUDGET is optional; see below
+./split.sh cloud1 qwen25      # cloud machine: call times, targets
+./split.sh end qwen25         # end device: call times
+./split.sh edge qwen25        # edge machine: call times, rays, choices (the plan is frozen here), timed traces of all methods
+./split.sh cloud2 qwen25      # cloud machine: answers the recorded blocks, timed; decoding inside the cloud
+./split.sh report qwen25      # any machine: compose, analyse, replay, decide
+```
+
+`FIRST=4` limits every step to four prompts per split; do that once in another `SD_RUNS`. Another edge device needs no new traces, only
+its call times and a plan of its own: `plan.py screen --devices cloud=pro6000,edge=spark,end=orin --screen screen-spark.json`, then
+`freeze --screen ... --plan plan-spark.json`, traces of policies that are new, `cloud2` with `PLAN=plan-spark.json`, and `compose.py --plan plan-spark.json`. Its edge calls then come from curves.
+
+**Budgets.** `--budget cloud=C,edge=E` is the GPU time a deployment allows per output token, in ms. For a GPU that gives a share `u` of its
+time to `n` users who each read `r` tokens per second it is `1000 u / (n r)`. Set it from the scenario before looking at any result: it is frozen with
+the plan. The analysis then asks how much slower the quickest two-tier mixture (and the quickest single two-tier policy) is within the same budget;
+if the three-tier policy uses more than the budget on the test prompts, the baselines may use as much. A grid of 25 budgets shows where two tiers are enough.
+
+## Experiment on one machine with two cards
 
 For one family, here `qwen25` with everything measured on one kind of GPU called `a800`, the cloud model on card 0 and the rest on card 1:
 
@@ -63,6 +89,8 @@ Other devices: measure the same call times there, save them under that device's 
 
 ## Accounting
 
+- Live runs (`run.py`) measure latency; composed runs (`compose.py`) measure every call and compute the time line. Say which one a number is.
+  In a composed run the time the program spends between calls is not included, and tiers outside "timed call by call" come from curves.
 - Costs per output token: latency, time of the cloud model, time of the edge models. Times are those of synchronised calls, as a
   client sees them, including pacing. Prefill is recorded but not included.
 - The frontier margin is how much worse the best mixture of two-tier policies is on its worst resource. The claim for the primary
@@ -71,5 +99,8 @@ Other devices: measure the same call times there, save them under that device's 
 - Ablation and sweeps are replays, not measurements, unless their group is in `--groups`.
 - Greedy text can differ between methods only where two tokens are numerically tied; every output is checked against the cloud model.
 - Records carry the identity of their prompt, target, model, role and policy. A mismatch stops the program.
+
+Check of the composed latency with the `tiny` family (4 prompts, 21 policies, everything on one RTX 3090): the live run was 0.1-3.7% slower
+(median 2.1%), part of it because overlapping calls share the card in the live run.
 
 Not run yet: loading over two physical GPUs, and the 70B-110B weights (their configs and indexes were checked).
