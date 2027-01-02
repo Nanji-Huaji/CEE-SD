@@ -42,6 +42,7 @@ export CLOUD=pro6000 EDGE=5090d END=orin BUDGET=cloud=..,edge=..   # BUDGET is o
 ./split.sh report qwen25      # any machine: compose, analyse, replay, decide
 ```
 
+`download.py qwen25 --roles cloud,end` fetches only what the cloud machine needs, `--roles edge,end` what the edge machine needs.
 `FIRST=4` limits every step to four prompts per split; do that once in another `SD_RUNS`. Another edge device needs no new traces, only
 its call times and a plan of its own: `plan.py screen --devices cloud=pro6000,edge=spark,end=orin --screen screen-spark.json`, then
 `freeze --screen ... --plan plan-spark.json`, traces of policies that are new, `cloud2` with `PLAN=plan-spark.json`, and `compose.py --plan plan-spark.json`. Its edge calls then come from curves.
@@ -91,6 +92,10 @@ Other devices: measure the same call times there, save them under that device's 
 
 - Live runs (`run.py`) measure latency; composed runs (`compose.py`) measure every call and compute the time line. Say which one a number is.
   In a composed run the time the program spends between calls is not included, and tiers outside "timed call by call" come from curves.
+- On one card every model, in every method, runs short passes as recorded CUDA graphs on a cache of fixed length (`SD_CACHE`, default 640,
+  which fits the longest prompt with 160 new tokens). Launched kernel by kernel, a 1.5B step takes 55 ms on a Jetson Orin, of which 50 are
+  the CPU; recorded, it takes 25. Call times from before this change (no `cache` in their `info`) must not be mixed with new ones.
+  `SD_GRAPH=0` launches as before, for comparison. A model over several cards is always launched.
 - Costs per output token: latency, time of the cloud model, time of the edge models. Times are those of synchronised calls, as a
   client sees them, including pacing. Prefill is recorded but not included.
 - The frontier margin is how much worse the best mixture of two-tier policies is on its worst resource. The claim for the primary

@@ -55,7 +55,9 @@ class Net:
 def cloud_loop(conn, make, make_small=None):
     """Runs in its own process, so that verification and local drafting overlap."""
     global EOS
-    r = make(); small = make_small() if make_small else None; node = None; EOS = getattr(r, "eos", EOS); conn.send("ready")
+    r = make(); small = make_small() if make_small else None; node = None; r.warm(draft=False)
+    if small: small.warm(check=False)
+    EOS = getattr(r, "eos", EOS); conn.send("ready")
     while True:
         m = get(conn, math.inf)
         if m[0] == "stop": return

@@ -101,6 +101,22 @@ def _validate(ids, keep):
         raise ValueError(f"keep={keep} must be between 1 and the input length ({len(ids)})")
 
 
+class _Lease:
+    """What a step on the fixed cache of a runner hands out: a length. It ends when the runner starts another sequence."""
+    def __init__(self, key, n=0):
+        self.key, self.n = key, n
+
+    def get_seq_length(self):
+        return self.n
+
+    def crop(self, n):
+        self.n = min(self.n, n)
+
+    def prefix(self, n):
+        """A second view. Both stay valid only while they are extended with the tokens of one common text."""
+        return _Lease(self.key, min(self.n, n))
+
+
 class _FakeCache(list):
     def crop(self, n):
         del self[n:]
@@ -147,6 +163,9 @@ class FakeRunner:
                 bad.append((i, gap))
         return bad
 
+    def warm(self, draft=True, check=True):
+        pass
+
     def info(self):
         return dict(model="fake", vocab=self.vocab, seed=self.seed, agree=self.agree)
 
@@ -156,7 +175,16 @@ class Runner:
 
     Set core.EOS = cloud.eos in the decoding process. Call runner.guard.check()
     between questions. Admission covers resident weights, not a future KV cache.
+
+    On one card, step() works on one fixed cache, so a runner follows one sequence at a
+    time. Passes of up to WIDTH tokens are recorded as CUDA graphs and replayed. Launching
+    the kernels one by one takes longer than computing them for a small model or on a slow
+    CPU, and would be timed as if it were the speed of the device. SD_GRAPH=0 turns
+    this off, for comparison. Over several cards, passes are launched one by one.
     """
+    CACHE = int(os.getenv("SD_CACHE", 640))                                    # tokens of prompt, output and drafts; every pass reads all of it
+    WIDTH = 24
+
     def __init__(self, spec, devices=None, *, split=None):
         import torch
         import transformers
@@ -193,6 +221,13 @@ class Runner:
                           cuda=torch.version.cuda, awq_library=lib,
                           dequantize_at=weights.DEQUANTIZE_AT if awq else None,
                           load_s=time.perf_counter() - start)
+        self.fixed = self.lease = None
+        self.graphs = {}
+        self.facts.update(graph_width=self.WIDTH if self.graphed else 0, cache=self.CACHE if self.graphed else None)
+
+    @property
+    def graphed(self):
+        return len(self.devices) == 1 and os.getenv("SD_GRAPH", "1") != "0"
 
     def info(self):
         return self.facts
@@ -238,8 +273,76 @@ class Runner:
             start = end
         return self.net.lm_head(body.norm(h[:, -keep:]))[0], cache
 
+    def _pass(self, x, keep, feats):
+        """x: token IDs and their positions. All work stays on the GPU, so that it can be recorded."""
+        import torch
+        ids, cols = x[:1], x[1]
+        mask = (self.keys <= cols[:, None])[None, None]
+        z = self.net(input_ids=ids, past_key_values=self.fixed, use_cache=True, cache_position=cols,
+                     position_ids=cols[None], attention_mask=mask, logits_to_keep=keep).logits[0]
+        if not feats:
+            return z.argmax(-1)
+        f = z[-1].float()
+        top = f.topk(2).values
+        lp = f.log_softmax(-1)
+        return torch.stack((f.argmax().double(), (top[0] - top[1]).double(), -(lp.exp() * lp).sum().double()))
+
+    def _fixed_step(self, ids, cache, keep, feats):
+        import torch
+        _validate(ids, keep)
+        if cache is None:
+            self.lease = object()
+            cache = _Lease(self.lease)
+        elif cache.key is not self.lease:
+            raise RuntimeError("This cache ended when the runner started another sequence")
+        n, past = len(ids), cache.n
+        if past + n > self.CACHE:
+            raise ValueError(f"{past + n} tokens do not fit the cache of {self.CACHE}; set SD_CACHE")
+        device = self.devices[0]
+        with torch.cuda.device(device), torch.no_grad():
+            if self.fixed is None:
+                from transformers import StaticCache
+                self.fixed = StaticCache(config=self.net.config, max_batch_size=1, max_cache_len=self.CACHE,
+                                         device=device, dtype=self.net.dtype)
+                self.keys = torch.arange(self.CACHE, device=device)
+                self.pool, self.stream = torch.cuda.graph_pool_handle(), torch.cuda.Stream(device)
+            x = torch.tensor([ids, range(past, past + n)])
+            if (n, feats) in self.graphs:
+                graph, held, out = self.graphs[n, feats]
+                held.copy_(x)
+                graph.replay()
+                values = out.tolist()
+            else:
+                record = n <= self.WIDTH
+                rows = 1 if feats else n if record else keep
+                x = x.to(device)
+                values = self._pass(x, rows, feats).tolist()
+                if record:
+                    graph = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(graph, pool=self.pool, stream=self.stream):
+                        out = self._pass(x, rows, feats)
+                    # Graphs share memory: read out before the next replay.
+                    self.graphs[n, feats] = graph, x, out
+        cache.n = past + n
+        if feats:
+            values[0] = int(values[0])
+            return values, cache
+        return values[-keep:], cache
+
+    def warm(self, draft=True, check=True):
+        """Record all graphs now instead of during a timed run. Ends the current sequence."""
+        if not self.graphed:
+            return
+        cache = self.step([0])[1]
+        for n in range(1, self.WIDTH + 1):
+            for feats in [True] * draft + [False] * check:
+                cache.crop(1)
+                self.step([0] * n, cache, 1, feats)
+
     def step(self, ids, cache=None, keep=1, feats=False):
         import torch
+        if self.graphed:
+            return self._fixed_step(ids, cache, keep, feats)
         with torch.inference_mode():
             z, cache = self._forward(ids, cache, keep)
             if not feats:

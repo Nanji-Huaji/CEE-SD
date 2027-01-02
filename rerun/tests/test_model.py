@@ -205,7 +205,9 @@ def test_load_and_features(real):
         top = z.topk(2).values
         lp = z.log_softmax(-1)
         expected = [z.argmax().item(), (top[0] - top[1]).item(), -(lp.exp() * lp).sum().item()]
-    assert real.step(PROMPT, None, 1, True)[0] == expected
+    for _ in range(2):                                                         # launched, then replayed
+        got = real.step(PROMPT, None, 1, True)[0]
+        assert got[0] == expected[0] and got[1:] == pytest.approx(expected[1:], abs=.13)    # one step of a BF16 logit
 
 
 def test_greedy(real):
@@ -234,12 +236,46 @@ def test_block_after_crop(real, monkeypatch):
             monkeypatch.setattr(real, "ends", [n // 2, n])
         _, cache = real.step(PROMPT + [7, 8, 9])
         cache.crop(len(PROMPT))
-        assert all(k.shape[-2] == v.shape[-2] == len(PROMPT) for k, v in cache)
+        assert real.graphed != manual and cache.get_seq_length() == len(PROMPT)
         got, cache = real.step(suffix, cache, len(suffix), False)
         assert got == fresh
         assert cache.get_seq_length() == len(PROMPT + suffix)
         cache.crop(0)
         assert real.step(PROMPT + suffix, cache, len(suffix))[0] == fresh
+
+
+def test_graphs(real, monkeypatch):
+    """A replayed pass gives exactly what the same launched pass gives, in any order of widths, and ignores what was rolled back."""
+    text = (PROMPT * 60)[:250]
+    calls = [(w, feats, past) for w in (1, 2, 5, 9, 24) for feats in (True, False) for past in (40, 200)]
+    random.Random(42).shuffle(calls)
+    real.warm()
+    assert len(real.graphs) == 2 * real.WIDTH
+    used = dict(real.graphs)
+
+    def results():
+        _, cache = real.step(text)
+        out = []
+        for w, feats, past in calls:
+            cache = cache.prefix(past)
+            out.append(real.step(text[past:past + w], cache, 1 if feats else max(1, w - 1), feats)[0])
+            assert cache.get_seq_length() == past + w
+            real.step([9] * 7, cache, 1, True)                                 # a wrong draft
+            real.step(text[past + w:past + w + 7], cache.prefix(past + w))
+            cache = real.step(text)[1]
+        return out
+
+    replayed = results()
+    assert all(real.graphs[k] is v for k, v in used.items())
+    monkeypatch.setattr(real, "WIDTH", 0)
+    monkeypatch.setattr(real, "graphs", {})
+    assert results() == replayed and not real.graphs
+    cache = real.step(PROMPT)[1]
+    real.step(PROMPT)
+    with pytest.raises(RuntimeError, match="another sequence"):
+        real.step([7], cache)
+    with pytest.raises(ValueError, match="SD_CACHE"):
+        real.step([7] * (real.CACHE + 1))
 
 
 @pytest.mark.parametrize("status,partial", [(200, True), (206, True), (200, False)])

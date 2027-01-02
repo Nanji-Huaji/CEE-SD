@@ -62,7 +62,11 @@ def measure(runner, ids, what, repeats=None):
     widths = range(1, 19 if draft else 25)
     if len(ids) < max(CONTEXTS) + max(widths):
         raise ValueError("Too few tokens for the longest context and step")
-    caches = {c: runner.step(ids[:c])[1] for c in CONTEXTS}
+    if getattr(runner, "graphed", False):                                      # one fixed cache; the contexts are prefixes of one text
+        whole = runner.step(ids[:max(CONTEXTS)])[1]
+        caches = {c: whole.prefix(c) for c in CONTEXTS}
+    else:
+        caches = {c: runner.step(ids[:c])[1] for c in CONTEXTS}
     pairs = [(w, c) for w in widths for c in CONTEXTS]
     samples = {key: [] for key in pairs}
     rng = random.Random(42)
@@ -81,7 +85,7 @@ def measure(runner, ids, what, repeats=None):
             if record:
                 samples[w, c].append(ms)
 
-    sweep(False)
+    sweep(False)                                                               # also records the graphs
     start = perf_counter()
     sweep(False)
     if repeats is None:

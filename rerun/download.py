@@ -1,4 +1,4 @@
-"""Run python download.py FAMILY. Only public ModelScope inference files are used."""
+"""Run python download.py FAMILY [--roles edge,end]. Only public ModelScope inference files are used."""
 import argparse
 import hashlib
 import json
@@ -97,8 +97,8 @@ def verify(folder, files):
             raise ValueError(f"Tensor bytes differ from index: {folder} ({payload})")
 
 
-def download(name):
-    plans = [(s, manifest(s)) for s in family(name).values()]
+def download(name, roles=None):
+    plans = [(s, manifest(s)) for r, s in family(name).items() if roles is None or r in roles]
     root = plans[0][0]["folder"].parent
     root.mkdir(parents=True, exist_ok=True)
     jobs = [(s, k, row) for s, files in plans for k, row in files.items()]
@@ -124,4 +124,6 @@ def download(name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("family", choices=MODELS)
-    download(parser.parse_args().family)
+    parser.add_argument("--roles", type=lambda s: s.split(","), help="default: all; a machine only needs the models it runs")
+    args = parser.parse_args()
+    download(args.family, args.roles)

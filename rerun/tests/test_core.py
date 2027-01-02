@@ -17,6 +17,7 @@ class Fake:
     def __init__(self, seed, agree, ms=0.0): self.seed, self.agree, self.ms = seed, agree, ms
     def one(self, ctx):
         c = tuple(ctx[-6:]); t = target(ctx); return t if h(self.seed, c, len(ctx)) < self.agree else (t + 1 + int(h(self.seed, "w", c) * (V - 1))) % V
+    def warm(self, **which): pass
     def step(self, ids, cache, keep, feats=False):
         t = time.perf_counter(); cache = cache or Cache(); assert ids and keep <= len(ids); full = cache.ids + list(ids); cache.ids = full
         got = [self.one(full[:len(full) - keep + i + 1]) for i in range(keep)]

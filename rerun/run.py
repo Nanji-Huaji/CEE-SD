@@ -26,7 +26,7 @@ def main():
     if F["cloud"]["devices"][0] in F["edge"]["devices"]: print("WARNING: one card for all tiers; overlapping calls slow each other down")
     card = dict(devices=F["cloud"]["devices"][:1]); ctx = mp.get_context("spawn"); conn, b = ctx.Pipe(); p = ctx.Process(target=core.cloud_loop, args=(b, partial(runner, F["cloud"]), partial(runner, dict(F["end"], **card)) if a.incloud else None), daemon=True); p.start(); b.close()
     if core.get(conn, 3600) != "ready": raise RuntimeError("The cloud process did not start")
-    L = {("small" if r == "end" else r): runner(s) for r, s in F.items() if r != "cloud"}; P = plan["coefs"]; warm = targets[todo[0]["qid"]] if a.split == "dev" else target(fam, panel(plan, "dev")[0]); core.EOS = tuple(warm["eos"])
+    L = {("small" if r == "end" else r): runner(s) for r, s in F.items() if r != "cloud"}; [r.warm(check=k == "edge") for k, r in L.items()]; P = plan["coefs"]; warm = targets[todo[0]["qid"]] if a.split == "dev" else target(fam, panel(plan, "dev")[0]); core.EOS = tuple(warm["eos"])
     save(RUNS / fam / f"{a.tag}-meta-{int(time.time())}.json", dict(stamp, argv=sys.argv, started=time.strftime("%F %T"), models={k: r.info() for k, r in L.items()}))
     def go(s, ids, limit):
         if s not in ("cloud-AR", "cloud-SD"): return core.generate(ids, L, conn, s, P, net, limit, pace)

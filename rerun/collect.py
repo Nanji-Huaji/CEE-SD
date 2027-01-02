@@ -107,14 +107,14 @@ if __name__ == "__main__":
     if a.stage == "verify":
         if a.device != plan["devices"]["cloud"]: raise SystemExit("The plan has the cloud model on " + plan["devices"]["cloud"])
         cid = lambda s: dict(spec=list(s), model=sign(fam, "cloud"), **dev); T = mixed([(s, r) for s in arms for r in todo(folder(s, "verify"), **cid(s))], "verify"); iid = dict(model=[sign(fam, "cloud"), sign(fam, "end")], spec=plan["incloud"], **dev); I = todo("incloud", **iid) if a.incloud else []; first = {r["qid"] for r in rows[:IDLE[0]]}
-        if T or I: big = runner(F["cloud"]); meta(dict(cloud=big))
+        if T or I: big = runner(F["cloud"]); big.warm(draft=False); meta(dict(cloud=big))
         for k, (s, r) in enumerate(T):
             q = target(fam, r); v = belongs(read(path(fam, folder(s), r["qid"])), q, **trace_id(fam, s, plan["coefs"])); core.EOS = tuple(q["eos"])
             if hasattr(big, "guard"): big.guard.check()
             if k == 0: answer(big, q, v["rounds"])
             calls, off = answer(big, q, v["rounds"]); idle = [c[1] for c in answer(big, q, v["rounds"], IDLE[1])[0]] if r["qid"] in first else None
             save(path(fam, folder(s, "verify"), r["qid"]), dict(qid=r["qid"], target=q["digest"], blocks=blocks(v), calls=calls, off=off, idle=idle, **cid(s))); print(k + 1, "of", len(T), s, r["qid"], "differs", off, round(time.time() - t0), "s", flush=True)
-        if I: small = runner(dict(F["end"], devices=F["cloud"]["devices"][:1]))
+        if I: small = runner(dict(F["end"], devices=F["cloud"]["devices"][:1])); small.warm(check=False)
         for k, r in enumerate(I):
             q = target(fam, r); core.EOS = tuple(q["eos"]); go = lambda spec, n: core.cloud_only(big, small, q["ids"], n, spec, plan["coefs"]["E"]); spec = tuple(plan["incloud"])
             if k == 0: go(None, 24), go(spec, 24)
@@ -126,6 +126,7 @@ if __name__ == "__main__":
         if T:
             L = dict(edge=runner(F["edge"]), small=runner(F["end"]))
             if "extra" in F and any(s[0] == "S" for s, _ in T): L["extra"] = runner(F["extra"])
+            for k, r in L.items(): r.warm(check=k == "edge")
             meta(L); q = target(fam, T[0][1]); core.EOS = tuple(q["eos"])
             for s in dict.fromkeys(s for s, _ in T): core.generate(q["ids"], L, core.Oracle(q["ids"], q["output"]), s, plan["coefs"], core.Net(), min(24, LIMIT), trace=True)
         for k, (s, r) in enumerate(T):
